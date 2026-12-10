@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="RideScape" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <copyright author="OpenStreetMap contributors">
+      <license>https://www.openstreetmap.org/copyright</license>
+    </copyright>
+  </metadata>
+  <trk>
+    <name>Albinen 200 m</name>
+    <trkseg>
+      <trkpt lat="46.3444620" lon="7.6325883"/>
+      <trkpt lat="46.3447220" lon="7.6325270"/>
+      <trkpt lat="46.3449141" lon="7.6324871"/>
+      <trkpt lat="46.3450096" lon="7.6324703"/>
+      <trkpt lat="46.3450901" lon="7.6324673"/>
+      <trkpt lat="46.3452365" lon="7.6324742"/>
+      <trkpt lat="46.3453952" lon="7.6324876"/>
+      <trkpt lat="46.3454905" lon="7.6324888"/>
+      <trkpt lat="46.3455624" lon="7.6324823"/>
+      <trkpt lat="46.3456320" lon="7.6324673"/>
+      <trkpt lat="46.3456992" lon="7.6324403"/>
+      <trkpt lat="46.3457207" lon="7.6324270"/>
+      <trkpt lat="46.3457399" lon="7.6324103"/>
+      <trkpt lat="46.3457574" lon="7.6323882"/>
+      <trkpt lat="46.3457737" lon="7.6323525"/>
+      <trkpt lat="46.3457887" lon="7.6323079"/>
+      <trkpt lat="46.3457980" lon="7.6322568"/>
+      <trkpt lat="46.3458011" lon="7.6322066"/>
+      <trkpt lat="46.3457978" lon="7.6321463"/>
+      <trkpt lat="46.3457869" lon="7.6320204"/>
+      <trkpt lat="46.3457824" lon="7.6318853"/>
+      <trkpt lat="46.3457819" lon="7.6317866"/>
+      <trkpt lat="46.3457994" lon="7.6316199"/>
+    </trkseg>
+  </trk>
+</gpx>

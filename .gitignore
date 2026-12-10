@@ -1,0 +1,5 @@
+node_modules/
+dist/
+firmware/build/
+firmware/*.zip
+.build/

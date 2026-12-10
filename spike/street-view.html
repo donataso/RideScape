@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Street View transition test</title>
+    <style>
+      html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+      body { display: flex; flex-direction: column; }
+      #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; }
+      #stage { position: relative; flex: 1; overflow: hidden; background: #222; }
+      #stage > div { position: absolute; inset: 0; }
+      #log { position: absolute; left: 8px; bottom: 8px; z-index: 10; max-height: 40%; overflow: auto; margin: 0;
+        padding: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font: 12px monospace; white-space: pre; user-select: text; cursor: text; }
+    </style>
+  </head>
+  <body>
+    <div id="bar">
+      <input id="key" type="password" placeholder="Google Maps API key" autocomplete="off" />
+      <select id="mode">
+        <option value="single">One panorama (setPano)</option>
+        <option value="fade">Two panoramas (fade + zoom)</option>
+        <option value="overlap">Two panoramas (zoom while loading)</option>
+        <option value="lookahead">Three panoramas (preload ahead)</option>
+      </select>
+      <button id="start">Start</button>
+      <label>Speed <input id="speed" type="number" value="25" min="1" max="80" style="width: 4em" /> km/h</label>
+      <label>Zoom <input id="zoom" type="number" value="1.15" min="1" max="4" step="0.05" style="width: 4em" />× per 10 m</label>
+      <select id="turn">
+        <option value="none">No turn</option>
+        <option value="full">Full turn</option>
+        <option value="half">Half turn</option>
+      </select>
+      <label>over <input id="turn-share" type="number" value="50" min="1" max="100" style="width: 4em" />% of hop</label>
+      <label><input id="blur" type="checkbox" /> Blur fade</label>
+      <button id="play" disabled>Play</button>
+      <button id="step" disabled>Step</button>
+      <span id="instances"></span>
+    </div>
+    <div id="stage"><pre id="log"></pre></div>
+    <script type="module" src="./street-view.ts"></script>
+  </body>
+</html>

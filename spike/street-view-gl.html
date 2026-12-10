@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Street View WebGL test</title>
+    <style>
+      html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+      body { display: flex; flex-direction: column; }
+      #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; }
+      #stage { position: relative; flex: 1; overflow: hidden; background: #222; }
+      #stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #log { position: absolute; left: 8px; bottom: 8px; z-index: 10; max-height: 40%; overflow: auto; margin: 0;
+        padding: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font: 12px monospace; white-space: pre; user-select: text; cursor: text; }
+      #turns { position: absolute; left: 50%; bottom: 24px; z-index: 10; transform: translateX(-50%); display: flex; gap: 24px; align-items: center; color: #fff; font-size: 16px; }
+      #turns button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid #fff; background: rgb(0 0 0 / 0.5); color: #fff; font-size: 32px; cursor: pointer; }
+      #turns button.active { background: #f97316; border-color: #f97316; }
+      #turns button[hidden] { visibility: hidden; display: block; }
+    </style>
+  </head>
+  <body>
+    <div id="bar">
+      <input id="key" type="password" placeholder="Google Maps API key" autocomplete="off" />
+      <button id="start">Start</button>
+      <label>Speed <input id="speed" type="number" value="25" min="1" max="80" style="width: 4em" /> km/h</label>
+      <label>Walls <input id="walls" type="number" value="12" min="2" max="100" style="width: 4em" /> m</label>
+      <label>Fade <input id="fade" type="number" value="10" min="1" max="100" style="width: 4em" /> % of hop</label>
+      <label>Parallax <input id="parallax" type="number" value="50" min="0" max="100" style="width: 4em" /> %</label>
+      <label>Ground <input id="ground" type="number" value="150" min="1" max="1000" style="width: 4em" /> m</label>
+      <button id="play" disabled>Play</button>
+    </div>
+    <div id="stage">
+      <pre id="log"></pre>
+      <div id="turns" hidden>
+        <button id="turn-left" aria-label="Turn left">←</button>
+        <span id="junction-distance"></span>
+        <button id="turn-right" aria-label="Turn right">→</button>
+      </div>
+    </div>
+    <script type="module" src="./street-view-gl.ts"></script>
+  </body>
+</html>
