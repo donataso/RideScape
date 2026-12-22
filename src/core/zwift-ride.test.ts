@@ -13,9 +13,11 @@ import {
   LEGACY_SERVICE,
   MSG_KEYPAD,
   parseKeypad,
+  RIDE_DEVICE_TYPE,
   RIDE_SERVICE,
   SYNC_RX_CHAR,
   SYNC_TX_CHAR,
+  ZWIFT_COMPANY_ID,
   ZwiftRide,
 } from './zwift-ride';
 
@@ -93,24 +95,36 @@ function ride(service: string | number = RIDE_SERVICE) {
 }
 
 describe('ZwiftRide', () => {
+  it.each([['left', 0x08], ['right', 0x07]] as const)('filters the %s side by manufacturer data', async (side, type) => {
+    ride();
+    const request = vi.spyOn(navigator.bluetooth, 'requestDevice');
+    await new ZwiftRide(side).connection.connect();
+    const options = request.mock.calls[0][0] as RequestDeviceOptions;
+    expect(RIDE_DEVICE_TYPE[side]).toBe(type);
+    expect(options.filters).toEqual([
+      { manufacturerData: [{ companyIdentifier: ZWIFT_COMPANY_ID, dataPrefix: Uint8Array.of(type) }] },
+    ]);
+    expect(options.optionalServices).toEqual([RIDE_SERVICE, LEGACY_SERVICE]);
+  });
+
   it('sends the handshake', async () => {
     const { rx } = ride();
     const written = vi.fn();
     rx.onWrite = written;
-    await new ZwiftRide().connection.connect();
+    await new ZwiftRide('left').connection.connect();
     expect(written).toHaveBeenCalledWith(HANDSHAKE);
   });
 
   it('falls back to the legacy service', async () => {
     ride(LEGACY_SERVICE);
-    const r = new ZwiftRide();
+    const r = new ZwiftRide('left');
     await r.connection.connect();
     expect(r.connection.state).toBe('connected');
   });
 
   it('emits button edges', async () => {
     const { events } = ride();
-    const r = new ZwiftRide();
+    const r = new ZwiftRide('left');
     await r.connection.connect();
     const received = vi.fn();
     r.buttons.on(received);
@@ -127,7 +141,7 @@ describe('ZwiftRide', () => {
 
   it('emits brake changes only', async () => {
     const { events } = ride();
-    const r = new ZwiftRide();
+    const r = new ZwiftRide('left');
     await r.connection.connect();
     const received = vi.fn();
     r.brakes.on(received);
@@ -144,7 +158,7 @@ describe('ZwiftRide', () => {
 
   it('releases held buttons on disconnect', async () => {
     const { events } = ride();
-    const r = new ZwiftRide();
+    const r = new ZwiftRide('left');
     await r.connection.connect();
     events.notify(keypad(ALL_RELEASED & ~BUTTON_BITS.down));
     const received = vi.fn();

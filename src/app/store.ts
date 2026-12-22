@@ -260,8 +260,8 @@ export class AppStore {
   readonly slots: Record<SlotKey, Slot>;
   readonly trainers = new DeviceSlot<Trainer>(new FtmsTrainer(), this.simTrainer);
   readonly hrms = new DeviceSlot<HeartRateSource>(new HeartRateMonitor(), new SimHeartRate(() => this.state.bike.powerW ?? 0));
-  readonly rideLeft = new DeviceSlot<Controller>(new ZwiftRide(), new SimController('Ride left', LEFT_KEYS));
-  readonly rideRight = new DeviceSlot<Controller>(new ZwiftRide(), new SimController('Ride right', RIGHT_KEYS));
+  readonly rideLeft = new DeviceSlot<Controller>(new ZwiftRide('left'), new SimController('Ride left', LEFT_KEYS));
+  readonly rideRight = new DeviceSlot<Controller>(new ZwiftRide('right'), new SimController('Ride right', RIGHT_KEYS));
   readonly recorder = new Recorder();
   readonly activity: ActivityController;
   readonly library: RouteLibrary;

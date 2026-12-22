@@ -14,6 +14,10 @@ export const SYNC_RX_CHAR = zwiftUuid(3);
 export const SYNC_TX_CHAR = zwiftUuid(4);
 export const HANDSHAKE = Uint8Array.from('RideOn', (c) => c.charCodeAt(0));
 export const MSG_KEYPAD = 0x23;
+export const ZWIFT_COMPANY_ID = 0x094a;
+
+export type RideSide = 'left' | 'right';
+export const RIDE_DEVICE_TYPE: Readonly<Record<RideSide, number>> = { left: 0x08, right: 0x07 };
 
 export const BUTTON_BITS: Readonly<Record<Button, number>> = {
   left: 0x00001,
@@ -137,16 +141,22 @@ events.push({ button, pressed: (next & bit) !== 0 });
 
 /** One Zwift Ride side. Left and right are separate BLE devices. */
 export class ZwiftRide implements Controller {
-  readonly connection = new BleConnection(
-    { filters: [{ namePrefix: 'Zwift' }], optionalServices: [RIDE_SERVICE, LEGACY_SERVICE] },
-    (server) => this.#setup(server),
-  );
+  readonly connection: BleConnection;
   readonly buttons = new Signal<ButtonEvent>();
   readonly brakes = new Signal<Brakes>();
   #pressed = 0;
   #brakes: Brakes = { ...NO_BRAKES };
 
-  constructor() {
+  constructor(side: RideSide) {
+    this.connection = new BleConnection(
+      {
+        filters: [{
+          manufacturerData: [{ companyIdentifier: ZWIFT_COMPANY_ID, dataPrefix: Uint8Array.of(RIDE_DEVICE_TYPE[side]) }],
+        }],
+        optionalServices: [RIDE_SERVICE, LEGACY_SERVICE],
+      },
+      (server) => this.#setup(server),
+    );
     this.connection.status.on((s) => s === 'disconnected' && this.#update({ buttons: 0, brakes: { ...NO_BRAKES } }));
   }
 
