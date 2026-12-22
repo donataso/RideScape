@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Encoder, Profile, Utils } from '@garmin/fitsdk';
+import { caloriesKcal, workJ } from './energy';
 import type { ActivityData, ActivityRecord } from './recorder';
 
 export const mean = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : undefined);
@@ -109,6 +110,7 @@ export function encodeFit(activity: ActivityData, title?: string): Uint8Array {
   const powers = defined(records.map((r) => r.powerW));
   const avgSpeed = timerS > 0 ? distanceM / timerS : undefined;
   const { ascent, descent } = elevationChange(records);
+  const work = workJ(activity);
 
   const summary = {
     timestamp: date(stopMs),
@@ -128,6 +130,8 @@ export function encodeFit(activity: ActivityData, title?: string): Uint8Array {
     maxCadence: max(cadences),
     totalAscent: ascent,
     totalDescent: descent,
+    totalWork: rounded(work),
+    totalCalories: rounded(caloriesKcal(work)),
     ...endPositions(records),
     ...SPORT,
     eventType: 'stop',

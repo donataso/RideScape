@@ -107,6 +107,13 @@ describe('encodeFit', () => {
     expect(session.totalDescent).toBe(0);
   });
 
+  it('writes work and calories from power', () => {
+    const records = [record(0), record(1), record(2, { powerW: 500 })];
+    const [session] = decode({ startMs: START, stopMs: START + 2000, records, pauses: [] }).sessionMesgs;
+    expect(session.totalWork).toBe(700);
+    expect(session.totalCalories).toBe(1);
+  });
+
   it('counts descent', () => {
     const records = [record(0), record(1, { altitudeM: 10 }), record(2, { altitudeM: 4 })];
     const [session] = decode({ startMs: START, stopMs: START + 2000, records, pauses: [] }).sessionMesgs;

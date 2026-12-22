@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Donatas Olsevičius
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Mountain, SlidersHorizontal } from 'lucide-react';
+import { Mountain } from 'lucide-react';
 import { useApp } from '@/app/hooks';
-import { store } from '@/app/store';
+import { store, type ExploreElevation } from '@/app/store';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 export function GetElevationButton({ routeId, disabled = false }: { routeId: string; disabled?: boolean }) {
   const loading = useApp().elevationLoading.includes(routeId);
@@ -17,18 +17,21 @@ export function GetElevationButton({ routeId, disabled = false }: { routeId: str
   );
 }
 
-/** Switches the grade source of an exploration. */
-export function ExploreElevationButton() {
-  const terrain = useApp().exploreElevation === 'terrain';
-  const label = terrain ? 'Grade from terrain' : 'Manual grade';
+export function ExploreGradeSwitch() {
+  const { exploreElevation } = useApp();
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button variant="ghost" size="icon" aria-label={label} onClick={() => store.setExploreElevation(terrain ? 'manual' : 'terrain')} />}
+    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      Grade
+      <ToggleGroup
+        aria-label="Grade"
+        variant="outline"
+        size="sm"
+        value={[exploreElevation]}
+        onValueChange={(v: string[]) => v[0] && store.setExploreElevation(v[0] as ExploreElevation)}
       >
-        {terrain ? <Mountain /> : <SlidersHorizontal />}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+        <ToggleGroupItem value="terrain">Terrain</ToggleGroupItem>
+        <ToggleGroupItem value="manual">Manual</ToggleGroupItem>
+      </ToggleGroup>
+    </div>
   );
 }

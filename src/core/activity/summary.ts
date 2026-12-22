@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Donatas Olsevičius
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { workJ } from './energy';
 import { defined, elevationChange, max, mean } from './fit';
 import type { ActivityData, ProfilePoint } from './recorder';
 
@@ -19,6 +20,8 @@ export interface ActivitySummary {
   maxCadenceRpm?: number;
   avgSpeedKmh?: number;
   maxSpeedKmh?: number;
+  /** Absent without power and in older saved entries. */
+  workJ?: number;
 }
 
 const MS_TO_KMH = 3.6;
@@ -48,6 +51,7 @@ export function summarize(data: ActivityData): ActivitySummary {
     maxCadenceRpm: max(cadences),
     avgSpeedKmh: timer > 0 ? (distanceM / (timer / 1000)) * MS_TO_KMH : undefined,
     maxSpeedKmh: maxSpeedMs === undefined ? undefined : maxSpeedMs * MS_TO_KMH,
+    workJ: workJ(data),
   };
 }
 

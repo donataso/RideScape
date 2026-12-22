@@ -57,6 +57,7 @@ describe('summarize', () => {
     expect(s.maxCadenceRpm).toBe(90);
     expect(s.maxSpeedKmh).toBeCloseTo(12 * 3.6);
     expect(s.avgSpeedKmh).toBeCloseTo((130 / 9) * 3.6);
+    expect(s.workJ).toBe(3 * 200 + 400 + 200 + 3 * 200);
   });
 
   it('leaves absent signals undefined', () => {

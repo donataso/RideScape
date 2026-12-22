@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ActivityController } from '@/core/activity/controller';
+import { workJ } from '@/core/activity/energy';
 import { elevationChange } from '@/core/activity/fit';
 import { ActivityHistory, type ActivityDetails, type ActivityEntry } from '@/core/activity/history';
 import { ActivityPersistence } from '@/core/activity/persistence';
@@ -100,6 +101,7 @@ export interface ActivityView {
   distanceM: number;
   ascentM: number;
   descentM: number;
+  workJ?: number;
   autoPaused: boolean;
   recovered: boolean;
 }
@@ -364,7 +366,7 @@ this.#setBrakes(i, b);
       if (startAltitudeM !== undefined) {
         this.recorder.correctStartAltitude(startAltitudeM);
       }
-      const { records, profile = [] } = this.recorder.snapshot();
+      const { records, pauses, profile = [] } = this.recorder.snapshot();
       const elevation = elevationChange(records);
       this.simTrainer.riding = state === 'recording' || (state === 'paused' && autoPaused);
       this.#set({
@@ -379,6 +381,7 @@ this.#setBrakes(i, b);
           distanceM: this.recorder.distanceM,
           ascentM: elevation.ascent,
           descentM: elevation.descent,
+          workJ: workJ({ records, pauses }),
           autoPaused: this.recorder.autoPaused,
           recovered: this.activity.recovered,
         },

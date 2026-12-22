@@ -18,6 +18,7 @@ import {
   Eye,
   EyeOff,
   Flag,
+  Flame,
   Gauge,
   Gamepad2,
   HeartPulse,
@@ -55,7 +56,7 @@ import { GRADE_MAX, GRADE_MIN, store, type AppState, type DeviceView, type SlotK
 import { ConfirmButton } from '@/components/confirm-button';
 import { LiveChart, LiveHrChart } from '@/components/charts';
 import { RouteMap, type LatLon, type MapPose } from '@/components/route-map';
-import { ExploreElevationButton, GetElevationButton } from '@/components/elevation-controls';
+import { ExploreGradeSwitch, GetElevationButton } from '@/components/elevation-controls';
 import { ProfileChart, routeAttribution, RoutePreview, useElevationHover, useProfileHover } from '@/components/route-preview';
 import { StreetView, type StopSourceFactory } from '@/components/street-view';
 import { Badge } from '@/components/ui/badge';
@@ -64,6 +65,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { caloriesKcal } from '@/core/activity/energy';
 import { DEFAULT_BIKE_ID, DEFAULT_BIKE_NAME } from '@/core/bike';
 import { convert, fmt, fmtUnit, formatDuration, unitSystem } from '@/core/format';
 import { HR_ZONE_COLORS, hrZoneOf } from '@/core/hr-zones';
@@ -108,6 +110,7 @@ function metricsOf(app: AppState): Metric[] {
     { id: 'distance', color: 'oklch(0.65 0.16 150)', label: 'Distance', value: u.distance.fromMetric(app.activity.distanceM).toFixed(2), unit: u.distance.unit, icon: RouteIcon },
     { id: 'ascent', color: 'oklch(0.62 0.14 120)', label: 'Elevation gain', value: fmt(convert(u.elevation, app.activity.ascentM)), unit: u.elevation.unit, icon: Mountain },
     { id: 'descent', color: 'oklch(0.6 0.12 200)', label: 'Elevation loss', value: fmt(convert(u.elevation, app.activity.descentM)), unit: u.elevation.unit, icon: TrendingDown },
+    trainer && { id: 'calories', color: 'oklch(0.66 0.19 40)', label: 'Calories', value: fmt(caloriesKcal(app.activity.workJ)), unit: 'kcal', icon: Flame },
     !!app.ridePosition && { id: 'left', color: 'oklch(0.64 0.2 350)', label: 'To go', value: u.distance.fromMetric(app.ridePosition.remainingM).toFixed(2), unit: u.distance.unit, icon: Flag },
   ];
   return list.filter((m): m is Metric => !!m);
@@ -1006,13 +1009,15 @@ function ExploreCard({ start, onNavigate }: { start: ExploreStart; onNavigate: (
             {Math.round(start.headingDeg)}°
           </p>
         </div>
-        <ExploreElevationButton />
         <Button variant="ghost" size="sm" onClick={() => store.clearExplore()}>
           <X /> No route
         </Button>
         <Button variant="outline" size="sm" onClick={() => onNavigate('explore')}>
           Change
         </Button>
+      </div>
+      <div className="px-3 pb-3">
+        <ExploreGradeSwitch />
       </div>
       <RouteMap track={NO_TRACK} center={start} hover={start} className="h-72 min-h-0 lg:h-96" />
     </section>

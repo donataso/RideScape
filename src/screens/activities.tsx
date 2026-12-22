@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { GARMIN_UPLOAD_URL, STRAVA_UPLOAD_URL, download } from '@/core/activity/export';
+import { caloriesKcal, workJ } from '@/core/activity/energy';
 import type { ActivityDetails, ActivityEntry } from '@/core/activity/history';
 import { MAX_TITLE_LENGTH } from '@/core/activity/fit';
 import { placeOf, type Podiums } from '@/core/activity/route-records';
@@ -236,6 +237,7 @@ return <DetailPage title="Activity not found" onBack={onBack} />;
         <Stat label="Ascent" value={fmtUnit(u.elevation, s.ascentM)} />
         <Stat label="Descent" value={fmtUnit(u.elevation, s.descentM)} />
         <Stat label="Power" value={`${fmt(s.avgPowerW)} / ${fmt(s.maxPowerW)} W`} />
+        <Stat label="Calories" value={`${fmt(caloriesKcal(s.workJ ?? workJ(loaded.details)))} kcal`} />
         <Stat label="Heart rate" value={`${fmt(s.avgHeartRate)} / ${fmt(s.maxHeartRate)} bpm`} />
         <Stat label="Cadence" value={`${fmt(s.avgCadenceRpm)} / ${fmt(s.maxCadenceRpm)} rpm`} />
         <Stat label="Speed" value={`${fmt(convert(u.speed, s.avgSpeedKmh), 1)} / ${fmt(convert(u.speed, s.maxSpeedKmh), 1)} ${u.speed.unit}`} />

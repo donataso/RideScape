@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { useApp } from '@/app/hooks';
 import { store } from '@/app/store';
 import { DetailPage } from '@/components/detail-page';
-import { ExploreElevationButton } from '@/components/elevation-controls';
+import { ExploreGradeSwitch } from '@/components/elevation-controls';
 import { RouteMap, type LatLon } from '@/components/route-map';
 import { Button } from '@/components/ui/button';
 import { parseGpx } from '@/core/route/gpx';
@@ -120,7 +120,7 @@ export function ExplorePicker({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         <>
-          <ExploreElevationButton />
+          <ExploreGradeSwitch />
           <Button disabled={!pano || headingDeg === undefined} onClick={ride}>
             <Bike /> Ride here
           </Button>
