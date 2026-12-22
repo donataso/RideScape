@@ -99,12 +99,11 @@ describe('ZwiftRide', () => {
     ride();
     const request = vi.spyOn(navigator.bluetooth, 'requestDevice');
     await new ZwiftRide(side).connection.connect();
-    const options = request.mock.calls[0][0] as RequestDeviceOptions;
     expect(RIDE_DEVICE_TYPE[side]).toBe(type);
-    expect(options.filters).toEqual([
-      { manufacturerData: [{ companyIdentifier: ZWIFT_COMPANY_ID, dataPrefix: Uint8Array.of(type) }] },
-    ]);
-    expect(options.optionalServices).toEqual([RIDE_SERVICE, LEGACY_SERVICE]);
+    expect(request.mock.calls[0][0]).toEqual({
+      filters: [{ manufacturerData: [{ companyIdentifier: ZWIFT_COMPANY_ID, dataPrefix: Uint8Array.of(type) }] }],
+      optionalServices: [RIDE_SERVICE, LEGACY_SERVICE],
+    });
   });
 
   it('sends the handshake', async () => {

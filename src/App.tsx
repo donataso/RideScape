@@ -77,11 +77,11 @@ function SupportButton() {
   );
 }
 
-const DETAIL_TABS: Tab[] = ['ride', 'routes', 'activities'];
+const DETAIL_TABS: Tab[] = ['ride', 'routes', 'activities', 'devices'];
 
 interface Location {
   tab: Tab;
-  /** Detail page of a route or activity. */
+  /** Detail page of a route, activity or device. */
   id?: string;
 }
 
@@ -214,7 +214,7 @@ return;
           />}
         {tab === 'routes' && <RoutesScreen detailId={loc.id} onOpen={openDetail} onBack={closeDetail} onSelected={() => navigate('ride')} />}
         {tab === 'activities' && <ActivitiesScreen detailId={loc.id} onOpen={openDetail} onBack={closeDetail} />}
-        {tab === 'devices' && <DevicesScreen />}
+        {tab === 'devices' && <DevicesScreen detailId={loc.id} onOpen={openDetail} onBack={closeDetail} />}
         {tab === 'settings' && <SettingsScreen />}
       </main>
       <Sheet open={drawer} onOpenChange={setDrawer}>

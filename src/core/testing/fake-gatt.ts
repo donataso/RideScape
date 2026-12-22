@@ -10,6 +10,13 @@ export class FakeCharacteristic {
   onWrite?: (bytes: Uint8Array) => void;
   properties = { write: true, writeWithoutResponse: true };
 
+  onRead?: () => void;
+
+  async readValue(): Promise<DataView> {
+    this.onRead?.();
+    return this.value ?? new DataView(new ArrayBuffer(0));
+  }
+
   async startNotifications(): Promise<this> {
     return this;
   }

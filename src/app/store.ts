@@ -13,9 +13,7 @@ import { AUTO_PAUSE_DELAY_S, Recorder, type ActivitySnapshot, type ExploreRef, t
 import { decodeBackup, encodeBackup, type ImportMode } from '@/core/backup';
 import { canRestoreDevices, isBluetoothAvailable } from '@/core/ble';
 import { DATABASES, type DatabaseKey } from '@/core/databases';
-import { NO_BRAKES, type BikeData, type Brakes, type ButtonEvent, type Controller, type HeartRateSource, type Status, type Trainer } from '@/core/device';
-import { FtmsTrainer } from '@/core/ftms';
-import { HeartRateMonitor } from '@/core/hrs';
+import { NO_BRAKES, type BikeData, type Brakes, type ButtonEvent, type Status, type Trainer } from '@/core/device';
 import { hrZoneSettings, hrZones, validHrZones, type HrZones, type HrZoneSettings } from '@/core/hr-zones';
 import { IndexedDbStore, KeyedIndexedDbStore } from '@/core/idb-store';
 import { Odometer } from '@/core/odometer';
@@ -36,10 +34,11 @@ import { LEFT_KEYS, RIGHT_KEYS, SimController } from '@/core/sim/controller';
 import { SimHeartRate } from '@/core/sim/heart-rate';
 import { SimSession } from '@/core/sim/session';
 import { SimTrainer } from '@/core/sim/trainer';
-import { DeviceSlot, type Connectable } from '@/core/slot';
+import { deviceIdsOf, type LegacyDeviceIds, type Setup, type SetupType, type SimDevices, type SlotView } from '@/core/setup';
+import { SETUP_TYPES } from '@/core/setups';
+import type { Connectable } from '@/core/slot';
 import { Terrain } from '@/core/terrain';
 import { ScreenWakeLock } from '@/core/wake-lock';
-import { ZwiftRide } from '@/core/zwift-ride';
 import { loadMapterhornTile } from '@/lib/mapterhorn';
 import { LinkExplorer, type ExplorerState, type Turn } from '@/lib/street-view/link-explorer';
 import type { LatLon } from '@/lib/street-view/stops';
@@ -57,13 +56,9 @@ export type RideLayout = 'hud' | 'split';
 export type MapOrientation = 'north' | 'heading';
 /** Source of the grade when exploring. */
 export type ExploreElevation = 'terrain' | 'manual';
-export type SlotKey = 'trainer' | 'hrm' | 'rideLeft' | 'rideRight';
 
-interface AppSettings extends RouteSettings, Partial<HrZoneSettings> {
-  trainerId?: string;
-  hrmId?: string;
-  rideLeftId?: string;
-  rideRightId?: string;
+interface AppSettings extends RouteSettings, Partial<HrZoneSettings>, LegacyDeviceIds {
+  setupId?: string;
   startAltitudeM?: number;
   /** Undefined = keep recording. */
   autoPauseDelayS?: number | null;
@@ -86,15 +81,17 @@ interface AppSettings extends RouteSettings, Partial<HrZoneSettings> {
   bikeId?: string;
 }
 
-export type Slot = Pick<DeviceSlot<Connectable>, 'active' | 'real' | 'sim' | 'connectReal' | 'connectSim' | 'restore'> & {
-  readonly changed: { on(listener: () => void): () => void };
-};
-
 export interface DeviceView {
   status: Status;
   name: string;
   known: boolean;
   sim: boolean;
+}
+
+export interface RoleViews {
+  trainer: DeviceView;
+  hrm: DeviceView;
+  controllers: DeviceView[];
 }
 
 export interface ActivityView {
@@ -131,7 +128,10 @@ export interface AppState extends HrZoneSettings {
   shiftingModelId: string;
   bikes: Bike[];
   bikeId: string;
-  devices: Record<SlotKey, DeviceView>;
+  setupId: string;
+  /** Devices of the setup by key. */
+  devices: Record<string, DeviceView>;
+  roles: RoleViews;
   activity: ActivityView;
   activityActive: boolean;
   routes: readonly RouteRecord[];
@@ -187,12 +187,14 @@ const SHIFTS: Partial<Record<ButtonEvent['button'], [ShiftSide, number]>> = {
   shiftDownRight: ['right', -1],
 };
 
-const SLOT_SETTING: Record<SlotKey, 'trainerId' | 'hrmId' | 'rideLeftId' | 'rideRightId'> = {
-  trainer: 'trainerId',
-  hrm: 'hrmId',
-  rideLeft: 'rideLeftId',
-  rideRight: 'rideRightId',
-};
+const NO_DEVICE: DeviceView = { status: 'disconnected', name: '', known: false, sim: false };
+
+const setupTypeOf = (id?: string) => SETUP_TYPES.find((t) => t.id === id) ?? SETUP_TYPES[0];
+
+function viewOf<T extends Connectable>(slot: SlotView<T>): DeviceView {
+  const c = slot.active.connection;
+  return { status: c.state, name: c.name ?? '', known: !!c.id, sim: slot.active === slot.sim };
+}
 
 function bikesState(s: AppSettings) {
   const bikes = (s.bikes ?? []).filter(isValidBike);
@@ -257,11 +259,14 @@ export class AppStore {
   readonly odometer = new Odometer();
   readonly simTrainer = new SimTrainer();
   readonly simSession = new SimSession(sessionStorageOrUndefined());
-  readonly slots: Record<SlotKey, Slot>;
-  readonly trainers = new DeviceSlot<Trainer>(new FtmsTrainer(), this.simTrainer);
-  readonly hrms = new DeviceSlot<HeartRateSource>(new HeartRateMonitor(), new SimHeartRate(() => this.state.bike.powerW ?? 0));
-  readonly rideLeft = new DeviceSlot<Controller>(new ZwiftRide('left'), new SimController('Ride left', LEFT_KEYS));
-  readonly rideRight = new DeviceSlot<Controller>(new ZwiftRide('right'), new SimController('Ride right', RIGHT_KEYS));
+  readonly sims: SimDevices = {
+    trainer: this.simTrainer,
+    heartRate: new SimHeartRate(() => this.state.bike.powerW ?? 0),
+    left: new SimController('Ride left', LEFT_KEYS),
+    right: new SimController('Ride right', RIGHT_KEYS),
+  };
+  readonly setups: ReadonlyMap<SetupType, Setup> = new Map(SETUP_TYPES.map((t) => [t, t.create(this.sims)]));
+  setupType: SetupType = SETUP_TYPES[0];
   readonly recorder = new Recorder();
   readonly activity: ActivityController;
   readonly library: RouteLibrary;
@@ -272,7 +277,7 @@ export class AppStore {
   readonly wakeLock = new ScreenWakeLock();
 
   state: AppState;
-  #brakesBySlot: Brakes[] = [{ ...NO_BRAKES }, { ...NO_BRAKES }];
+  #brakesByController: Brakes[] = [];
   #shiftingModel?: ShiftingModel;
   #routeKey = '';
   #exploreCourse?: ExploreCourse;
@@ -282,8 +287,7 @@ export class AppStore {
   #started = false;
 
   constructor() {
-    this.slots = { trainer: this.trainers, hrm: this.hrms, rideLeft: this.rideLeft, rideRight: this.rideRight };
-    const device: DeviceView = { status: 'disconnected', name: '', known: false, sim: false };
+    this.#brakesByController = this.setup.controllers.map(() => ({ ...NO_BRAKES }));
     this.state = {
       bike: {},
       grade: 0,
@@ -296,7 +300,7 @@ export class AppStore {
       gear: this.shifter.view,
       ratio: this.shifter.ratio,
       ...settingsState(this.saved),
-      devices: { trainer: device, hrm: device, rideLeft: device, rideRight: device },
+      ...this.#setupViews(),
       activity: { state: 'idle', timerMs: 0, distanceM: 0, ascentM: 0, descentM: 0, autoPaused: false, recovered: false },
       activityActive: false,
       routes: [],
@@ -311,43 +315,9 @@ export class AppStore {
 
     this.#unsubscribeShifter = this.shifter.changed.on((ratio) => this.#set({ gear: this.shifter.view, ratio }));
 
-    for (const key of Object.keys(this.slots) as SlotKey[]) {
-this.#track(key);
-}
-
-    for (const t of [this.trainers.real, this.trainers.sim]) {
-      t.data.on((d) => {
-        if (this.trainers.active !== t) {
-return;
-}
-        this.#set({ bike: { ...this.state.bike, ...d, distanceM: this.odometer.update(d, performance.now()) } });
-        this.activity.track();
-      });
-      t.error.on((e) => this.errors.emit(e.message));
+    for (const setup of this.setups.values()) {
+      this.#watch(setup);
     }
-    for (const h of [this.hrms.real, this.hrms.sim]) {
-      h.heartRate.on((v) => {
-        if (this.hrms.active === h) {
-this.#set({ heartRate: v });
-}
-      });
-    }
-    this.trainers.changed.on((t) => {
-      this.odometer.reset();
-      this.#set({ bike: {}, simActive: t === this.simTrainer });
-    });
-    this.hrms.changed.on(() => this.#set({ heartRate: undefined }));
-    [this.rideLeft, this.rideRight].forEach((slot, i) => {
-      for (const c of [slot.real, slot.sim]) {
-        c.buttons.on((e) => this.#onButton(slot, c, e));
-        c.brakes.on((b) => {
-          if (slot.active === c) {
-this.#setBrakes(i, b);
-}
-        });
-      }
-      slot.changed.on(() => this.#setBrakes(i, { ...NO_BRAKES }));
-    });
 
     this.activity = new ActivityController(
       this.recorder,
@@ -357,7 +327,7 @@ this.#setBrakes(i, b);
         powerW: this.state.bike.powerW,
         cadenceRpm: this.state.bike.cadenceRpm,
         distanceM: this.state.bike.distanceM,
-        heartRate: this.state.devices.hrm.status === 'connected' ? this.state.heartRate : undefined,
+        heartRate: this.state.roles.hrm.status === 'connected' ? this.state.heartRate : undefined,
         gradePercent: this.state.trainerGrade,
       }),
     );
@@ -413,8 +383,6 @@ this.#setBrakes(i, b);
     this.#derive();
     this.ready = this.settings.load().then((s) => {
       this.#applySettings(s);
-      this.restoreHint =
-        this.bluetooth && !canRestoreDevices() && [s.trainerId, s.hrmId, s.rideLeftId, s.rideRightId].some(restorable);
     });
   }
 
@@ -431,17 +399,76 @@ return;
       await this.#recoverActivity();
       await this.#refreshPodiums();
     });
-    void this.ready.then(() => {
-      const sims = this.simSession.active();
-      for (const key of Object.keys(this.slots) as SlotKey[]) {
-        const id = this.saved[SLOT_SETTING[key]];
-        if (sims.includes(key)) {
-void this.run(() => this.slots[key].connectSim());
-} else if (restorable(id)) {
-void this.slots[key].restore(id).catch(() => undefined);
-}
-      }
+    void this.ready.then(() => this.#restoreDevices());
+  }
+
+  get setup(): Setup {
+    return this.setups.get(this.setupType)!;
+  }
+
+  /** Disconnects the devices of the current setup. */
+  selectSetup(id: string): void {
+    const type = setupTypeOf(id);
+    if (type === this.setupType) {
+      return;
+    }
+    this.#disconnectSetup();
+    this.#save({ setupId: type.id });
+    this.#useSetup(type);
+    this.#updateRestoreHint();
+    if (this.#started) {
+      this.#restoreDevices();
+    }
+  }
+
+  #useSetup(type: SetupType): void {
+    this.setupType = type;
+    this.odometer.reset();
+    this.#brakesByController = this.setup.controllers.map(() => ({ ...NO_BRAKES }));
+    this.#set({
+      ...this.#setupViews(),
+      bike: {},
+      heartRate: undefined,
+      brakes: { ...NO_BRAKES },
+      simActive: this.setup.trainer.slot.active === this.simTrainer,
     });
+  }
+
+  #disconnectSetup(): void {
+    for (const device of this.setup.devices) {
+      device.slot.active.connection.disconnect();
+    }
+  }
+
+  #updateRestoreHint(): void {
+    const ids = deviceIdsOf(this.saved);
+    this.restoreHint = this.bluetooth && !canRestoreDevices() && this.setup.devices.some((d) => restorable(ids[d.key]));
+  }
+
+  #restoreDevices(): void {
+    const sims = this.simSession.active();
+    const ids = deviceIdsOf(this.saved);
+    for (const { key, slot } of this.setup.devices) {
+      const id = ids[key];
+      if (sims.includes(key)) {
+        void this.run(() => slot.connectSim());
+      } else if (restorable(id)) {
+        void slot.restore(id).catch(() => undefined);
+      }
+    }
+  }
+
+  #setupViews(): Pick<AppState, 'setupId' | 'devices' | 'roles'> {
+    const setup = this.setup;
+    return {
+      setupId: this.setupType.id,
+      devices: Object.fromEntries(setup.devices.map((d) => [d.key, viewOf(d.slot)])),
+      roles: {
+        trainer: viewOf(setup.trainer.slot),
+        hrm: setup.hrm ? viewOf(setup.hrm.slot) : NO_DEVICE,
+        controllers: setup.controllers.map((c) => viewOf(c.slot)),
+      },
+    };
   }
 
   async backup(key: DatabaseKey): Promise<string> {
@@ -505,9 +532,9 @@ await this.#recoverActivity();
   async connectAll(): Promise<void> {
     const failed: string[] = [];
     await Promise.all(
-      (Object.keys(this.slots) as SlotKey[])
-        .filter((key) => reconnectable(this.state.devices[key]))
-        .map((key) => this.slots[key].active.connection)
+      this.setup.devices
+        .filter(({ key }) => reconnectable(this.state.devices[key]))
+        .map(({ slot }) => slot.active.connection)
         .map((c) => c.reconnect().catch(() => failed.push(c.name ?? 'Device'))),
     );
     if (failed.length) {
@@ -777,6 +804,12 @@ return false;
 
   #applySettings(s: AppSettings): void {
     this.saved = s;
+    const type = setupTypeOf(s.setupId);
+    if (type !== this.setupType) {
+      this.#disconnectSetup();
+      this.#useSetup(type);
+    }
+    this.#updateRestoreHint();
     this.recorder.startAltitudeM = s.startAltitudeM ?? 0;
     const state = settingsState(s);
     this.#applyStopSettings(state);
@@ -784,32 +817,80 @@ return false;
     this.#set(state);
   }
 
-  #track(key: SlotKey): void {
-    const slot = this.slots[key];
-    const sync = () => {
-      const c = slot.active.connection;
-      const view = { status: c.state, name: c.name ?? '', known: !!c.id, sim: slot.active === slot.sim };
-      this.#set({ devices: { ...this.state.devices, [key]: view } });
-    };
-    for (const device of [slot.real, slot.sim]) {
-      device.connection.status.on((s) => {
-        if (slot.active !== device) {
-return;
-}
-        sync();
-        if (s === 'connected' && device === slot.real) {
-this.#save({ [SLOT_SETTING[key]]: device.connection.id });
-}
-        if (device === slot.sim && (s === 'connected' || s === 'disconnected')) {
-this.simSession.set(key, s === 'connected');
-}
+  #watch(setup: Setup): void {
+    const active = () => this.setup === setup;
+    const sync = () => active() && this.#set(this.#setupViews());
+    const slots: SlotView<Connectable>[] = [
+      ...setup.devices.map((d) => d.slot),
+      setup.trainer.slot,
+      ...(setup.hrm ? [setup.hrm.slot] : []),
+      ...setup.controllers.map((c) => c.slot),
+    ];
+    for (const slot of slots) {
+      slot.changed.on(sync);
+      for (const device of [slot.real, slot.sim]) {
+        device.connection.status.on(() => slot.active === device && sync());
+      }
+    }
+    for (const { key, slot } of setup.devices) {
+      for (const device of [slot.real, slot.sim]) {
+        device.connection.status.on((s) => {
+          if (!active() || slot.active !== device) {
+            return;
+          }
+          if (s === 'connected' && device === slot.real && device.connection.id) {
+            this.#save({ deviceIds: { ...deviceIdsOf(this.saved), [key]: device.connection.id } });
+          }
+          if (device === slot.sim && (s === 'connected' || s === 'disconnected')) {
+            this.simSession.set(key, s === 'connected');
+          }
+        });
+      }
+    }
+
+    const trainers = setup.trainer.slot;
+    for (const t of [trainers.real, trainers.sim]) {
+      t.data.on((d) => {
+        if (!active() || trainers.active !== t) {
+          return;
+        }
+        this.#set({ bike: { ...this.state.bike, ...d, distanceM: this.odometer.update(d, performance.now()) } });
+        this.activity.track();
+      });
+      t.error.on((e) => active() && this.errors.emit(e.message));
+    }
+    trainers.changed.on(() => {
+      if (active()) {
+        this.odometer.reset();
+        this.#set({ bike: {}, simActive: trainers.active === this.simTrainer });
+      }
+    });
+
+    const hrms = setup.hrm?.slot;
+    for (const h of hrms ? [hrms.real, hrms.sim] : []) {
+      h.heartRate.on((v) => {
+        if (active() && hrms!.active === h) {
+          this.#set({ heartRate: v });
+        }
       });
     }
-    slot.changed.on(sync);
+    hrms?.changed.on(() => active() && this.#set({ heartRate: undefined }));
+
+    setup.controllers.forEach(({ slot }, i) => {
+      for (const c of [slot.real, slot.sim]) {
+        c.buttons.on((e) => active() && slot.active === c && this.#onButton(e));
+        c.brakes.on((b) => {
+          if (active() && slot.active === c) {
+            this.#setBrakes(i, b);
+          }
+        });
+      }
+      slot.changed.on(() => active() && this.#setBrakes(i, { ...NO_BRAKES }));
+    });
   }
 
-  #onButton(slot: DeviceSlot<Controller>, c: Controller, e: ButtonEvent): void {
-    if (slot.active !== c || !e.pressed) {
+  #onButton(e: ButtonEvent): void {
+    if (!e.pressed) {
 return;
 }
     const patch: Partial<AppState> = { lastButton: e };
@@ -830,24 +911,24 @@ this.shifter.shift(...shift);
   }
 
   #setBrakes(i: number, b: Brakes): void {
-    this.#brakesBySlot[i] = b;
+    this.#brakesByController[i] = b;
     this.#set({
       brakes: {
-        left: strongest(this.#brakesBySlot.map((x) => x.left)),
-        right: strongest(this.#brakesBySlot.map((x) => x.right)),
+        left: strongest(this.#brakesByController.map((x) => x.left)),
+        right: strongest(this.#brakesByController.map((x) => x.right)),
       },
     });
   }
 
   #sampleLive(): void {
-    const { bike, heartRate, devices } = this.state;
-    if (devices.trainer.status !== 'connected' && devices.hrm.status !== 'connected') {
+    const { bike, heartRate, roles } = this.state;
+    if (roles.trainer.status !== 'connected' && roles.hrm.status !== 'connected') {
 return;
 }
     const point: LivePoint = {
       t: Date.now() / 1000,
-      power: devices.trainer.status === 'connected' ? bike.powerW : undefined,
-      hr: devices.hrm.status === 'connected' ? heartRate : undefined,
+      power: roles.trainer.status === 'connected' ? bike.powerW : undefined,
+      hr: roles.hrm.status === 'connected' ? heartRate : undefined,
     };
     const live = [...this.state.live, point].filter((p) => point.t - p.t <= LIVE_WINDOW_S);
     this.#set({ live });
@@ -888,8 +969,9 @@ return;
     s.manualGrade = s.ridePosition?.gradePercent === undefined && s.exploreGrade === undefined;
     if (s.trainerGrade !== this.#sentGrade) {
       this.#sentGrade = s.trainerGrade;
-      this.trainers.real.setGrade(s.trainerGrade);
-      this.trainers.sim.setGrade(s.trainerGrade);
+      for (const t of this.#trainers()) {
+        t.setGrade(s.trainerGrade);
+      }
     }
     const bike = s.bikes.find((b) => b.id === s.bikeId);
     if (bike !== this.#bikeUsed || !this.#shiftingModel) {
@@ -910,8 +992,9 @@ this.#replaceShifter(bike);
         {
           wheelCircumference: {
             setWheelCircumference: (mm) => {
-              this.trainers.real.setWheelCircumference(mm);
-              this.trainers.sim.setWheelCircumference(mm);
+              for (const t of this.#trainers()) {
+                t.setWheelCircumference(mm);
+              }
             },
           },
         },
@@ -923,11 +1006,16 @@ this.#replaceShifter(bike);
       this.#sentRatio = s.ratio;
       this.#shiftingModel.setRatio(s.ratio);
     }
-    const wake = s.devices.trainer.status === 'connected';
+    const wake = s.roles.trainer.status === 'connected';
     if (wake !== this.#wake) {
       this.#wake = wake;
       void this.wakeLock.set(wake);
     }
+  }
+
+  /** All setups get the commands, so a setup switch keeps them. */
+  #trainers(): Set<Trainer> {
+    return new Set([...this.setups.values()].flatMap(({ trainer }) => [trainer.slot.real, trainer.slot.sim]));
   }
 
   #replaceShifter(bike: Bike | undefined): void {

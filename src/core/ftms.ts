@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { BleConnection } from './ble';
-import { DEFAULT_SIMULATION, type BikeData, type Simulation, type Trainer } from './device';
+import { DEFAULT_SIMULATION, type BikeData, type Connection, type Simulation, type Trainer } from './device';
 import { Signal } from './signal';
 
 const OP_REQUEST_CONTROL = 0x00;
@@ -71,10 +71,7 @@ export function encodeWheelCircumference(mm: number): Uint8Array<ArrayBuffer> {
 }
 
 export class FtmsTrainer implements Trainer {
-  readonly connection = new BleConnection(
-    { filters: [{ services: ['fitness_machine'] }] },
-    (server) => this.#setup(server),
-  );
+  readonly connection: Connection;
   readonly data = new Signal<BikeData>();
   readonly error = new Signal<Error>();
 
@@ -87,6 +84,11 @@ export class FtmsTrainer implements Trainer {
   #latest = new Map<number, Uint8Array<ArrayBuffer>>();
   #flushing = false;
 
+  /** With a shared connection, its setup calls `attach`. */
+  constructor(connection?: Connection) {
+    this.connection = connection ?? new BleConnection({ filters: [{ services: ['fitness_machine'] }] }, (server) => this.attach(server));
+  }
+
   setGrade(percent: number): void {
     this.simulation.gradePercent = percent;
     this.#sendLatest(encodeSimulation(this.simulation));
@@ -97,7 +99,7 @@ export class FtmsTrainer implements Trainer {
     this.#sendLatest(encodeWheelCircumference(mm));
   }
 
-  async #setup(server: BluetoothRemoteGATTServer): Promise<void> {
+  async attach(server: BluetoothRemoteGATTServer): Promise<void> {
     const service = await server.getPrimaryService('fitness_machine');
 
     const bikeData = await service.getCharacteristic('indoor_bike_data');

@@ -52,7 +52,8 @@ import { useBackClose } from '@/app/history';
 import type { ExploreStart } from '@/app/explore';
 import { DEBUG, useApp } from '@/app/hooks';
 import { useRouteRows } from '@/app/route-rows';
-import { GRADE_MAX, GRADE_MIN, store, type AppState, type DeviceView, type SlotKey } from '@/app/store';
+import { GRADE_MAX, GRADE_MIN, store, type AppState, type DeviceView } from '@/app/store';
+import type { Role, SetupDevice } from '@/core/setup';
 import { ConfirmButton } from '@/components/confirm-button';
 import { LiveChart, LiveHrChart } from '@/components/charts';
 import { RouteMap, type LatLon, type MapPose } from '@/components/route-map';
@@ -90,16 +91,16 @@ interface Metric {
   color: string;
 }
 
-const trainerConnected = (app: AppState) => app.devices.trainer.status === 'connected';
+const trainerConnected = (app: AppState) => app.roles.trainer.status === 'connected';
 
 export type NavTarget = 'routes' | 'devices' | 'explore';
 
 function metricsOf(app: AppState): Metric[] {
   const u = unitSystem(app.units);
-  const trainer = app.devices.trainer.status === 'connected';
-  const hrm = app.devices.hrm.status === 'connected';
+  const trainer = app.roles.trainer.status === 'connected';
+  const hrm = app.roles.hrm.status === 'connected';
   const hrZone = app.heartRate === undefined ? 0 : hrZoneOf(app.hrZones, app.heartRate);
-  const shifter = app.devices.rideLeft.status === 'connected' || app.devices.rideRight.status === 'connected';
+  const shifter = app.roles.controllers.some((c) => c.status === 'connected');
   const list: (Omit<Metric, 'label'> | false)[] = [
     trainer && { id: 'power', color: 'var(--chart-3)', value: fmt(app.bike.powerW), unit: 'W', icon: Zap },
     trainer && { id: 'cadence', color: 'oklch(0.64 0.15 250)', value: fmt(app.bike.cadenceRpm), unit: 'rpm', icon: Activity },
@@ -369,7 +370,7 @@ function RideLayout({
   );
   const topButtons = !sideButtons && <ViewButtons app={app} mode={mode} overlay={overlay} className="pointer-events-auto" />;
   const map = <RouteMap {...mapProps} follow />;
-  const showHr = app.devices.hrm.status === 'connected' && app.live.filter((p) => p.hr !== undefined).length > 1;
+  const showHr = app.roles.hrm.status === 'connected' && app.live.filter((p) => p.hr !== undefined).length > 1;
   const panel = (id: PanelId, icon: LucideIcon, label: string, content: ReactNode): RidePanel => ({
     id,
     icon,
@@ -681,7 +682,7 @@ function SimPower({ watts }: { watts: number }) {
 }
 
 function ControllerStatus({ app }: { app: AppState }) {
-  const connected = app.devices.rideLeft.status === 'connected' || app.devices.rideRight.status === 'connected';
+  const connected = app.roles.controllers.some((c) => c.status === 'connected');
   if (!connected) {
 return null;
 }
@@ -822,12 +823,20 @@ return null;
   );
 }
 
-const DEVICE_CHIPS: { key: SlotKey; label: string; icon: LucideIcon }[] = [
-  { key: 'trainer', label: 'Trainer', icon: Activity },
-  { key: 'hrm', label: 'Heart rate', icon: HeartPulse },
-  { key: 'rideLeft', label: 'Ride left', icon: Gamepad2 },
-  { key: 'rideRight', label: 'Ride right', icon: Gamepad2 },
-];
+interface DeviceChip {
+  role: Role<unknown>;
+  view: DeviceView;
+  icon: LucideIcon;
+}
+
+function deviceChips(app: AppState): DeviceChip[] {
+  const { trainer, hrm, controllers } = store.setup;
+  return [
+    { role: trainer, view: app.roles.trainer, icon: Activity },
+    ...(hrm ? [{ role: hrm, view: app.roles.hrm, icon: HeartPulse }] : []),
+    ...controllers.map((role, i) => ({ role, view: app.roles.controllers[i], icon: Gamepad2 })),
+  ];
+}
 
 const STATUS_DOT: Record<DeviceView['status'], string> = {
   connected: 'bg-emerald-500 shadow-[0_0_0_3px] shadow-emerald-500/25',
@@ -837,9 +846,8 @@ const STATUS_DOT: Record<DeviceView['status'], string> = {
 
 function ReadyPanel({ app, onNavigate }: { app: AppState; onNavigate: (target: NavTarget) => void }) {
   const [askElevation, setAskElevation] = useState(false);
-  const tap = (key: SlotKey) => {
+  const tap = ({ key, slot }: SetupDevice) => {
     const view = app.devices[key];
-    const slot = store.slots[key];
     if (view.status !== 'disconnected' || !store.bluetooth) {
 return onNavigate('devices');
 }
@@ -863,12 +871,12 @@ return onNavigate('devices');
             </Button>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            {DEVICE_CHIPS.map(({ key, label, icon: Icon }) => {
-              const view = app.devices[key];
+            {deviceChips(app).map(({ role, view, icon: Icon }) => {
+              const deviceOff = app.devices[role.device.key].status === 'disconnected';
               return (
                 <button
-                  key={key}
-                  onClick={() => tap(key)}
+                  key={role.label}
+                  onClick={() => tap(role.device)}
                   className={cn(
                     'flex items-center gap-2.5 rounded-xl border bg-background/60 px-3 py-2.5 text-left transition-colors hover:bg-muted',
                     view.status === 'connected' && 'border-emerald-500/40 bg-emerald-500/5',
@@ -876,9 +884,9 @@ return onNavigate('devices');
                 >
                   <Icon className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{label}</span>
+                    <span className="block text-sm font-medium">{role.label}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {view.status === 'disconnected' ? 'Tap to connect' : view.name || view.status}
+                      {deviceOff ? 'Tap to connect' : view.status === 'disconnected' ? 'Not connected' : view.name || view.status}
                     </span>
                   </span>
                   <span className={cn('size-2.5 shrink-0 rounded-full', STATUS_DOT[view.status])} />

@@ -1,5 +1,7 @@
 # Standalone bike computer
 
+> Idea file, not documentation. It will be refactored or removed.
+
 USB-powered device that controls the trainer and shows live data without a phone or PC. The web app does config, GPX upload and FIT export.
 
 ## Hardware
@@ -45,3 +47,18 @@ USB-powered device that controls the trainer and shows live data without a phone
 ## Web app link
 - Custom BLE config service: settings, scan, pairing.
 - MCUmgr over BLE: file upload and download, firmware update.
+
+## Proxy protocol
+In proxy mode the web app connects only to the device. UUIDs and bit values are defined in `src/core/setups/ridescape.ts`.
+
+- Advertise `PROXY_SERVICE`. Also serve standard FTMS and HRS on the same connection.
+- FTMS: Indoor Bike Data is forwarded from the trainer. Control Point accepts Request Control, Start, Set Simulation and Set Wheel Circumference, and always answers success. The device keeps the latest values and sends them to the trainer, also after the trainer reconnects. The web app does the virtual gearing.
+- HRS: Heart Rate Measurement from the active HR source.
+- Custom service `PROXY_SERVICE`. All its characteristics need an encrypted link, so the first read starts pairing. Pair once in the OS (Chrome on Linux and Windows cancels passkey entry), with the passkey shown on the device screen. Chrome then uses the bond.
+  - `STATUS_CHAR` (read, notify): 1 byte, bit set = downstream device connected. Bits: `LINK_BITS`. The web app reads it first.
+  - `KEYPAD_CHAR` (notify): 7 bytes, sent when a controller state changes.
+    - byte 0: side, index in `KEYPAD_SIDES`.
+    - bytes 1–4: button bits, uint32 LE, 1 = pressed. Bits: `BUTTON_BITS` in `src/core/zwift-ride.ts`.
+    - byte 5: left brake, int8, −100–100.
+    - byte 6: right brake, int8, −100–100.
+  - `SETTINGS_CHAR` (read, write): format not defined yet.

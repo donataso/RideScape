@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { RIDE_METRICS } from '@/core/ride-metrics';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Choice } from '@/components/choice';
 import { backupFileName, type ImportMode } from '@/core/backup';
 import type { DatabaseKey } from '@/core/databases';
 import { ROUTE_ENDS, type RouteEnd } from '@/core/route/settings';
@@ -421,23 +421,6 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor: string; chi
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
     </div>
-  );
-}
-
-function Choice<T extends string>({ id, value, items, onChange }: { id: string; value: T; items: { value: T; label: string }[]; onChange: (v: T) => void }) {
-  return (
-    <Select items={items} value={value} onValueChange={(v) => v !== null && onChange(v as T)}>
-      <SelectTrigger id={id} className="min-w-44">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((i) => (
-          <SelectItem key={i.value} value={i.value}>
-            {i.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 }
 

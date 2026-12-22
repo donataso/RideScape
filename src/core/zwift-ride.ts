@@ -139,13 +139,36 @@ events.push({ button, pressed: (next & bit) !== 0 });
   return events;
 }
 
-/** One Zwift Ride side. Left and right are separate BLE devices. */
-export class ZwiftRide implements Controller {
-  readonly connection: BleConnection;
+/** Turns keypad states into button and brake events. */
+export class KeypadEvents {
   readonly buttons = new Signal<ButtonEvent>();
   readonly brakes = new Signal<Brakes>();
   #pressed = 0;
   #brakes: Brakes = { ...NO_BRAKES };
+
+  update({ buttons, brakes }: Keypad): void {
+    const events = diffButtons(this.#pressed, buttons);
+    this.#pressed = buttons;
+    for (const e of events) {
+this.buttons.emit(e);
+}
+    if (brakes.left !== this.#brakes.left || brakes.right !== this.#brakes.right) {
+      this.#brakes = brakes;
+      this.brakes.emit(brakes);
+    }
+  }
+
+  release(): void {
+    this.update({ buttons: 0, brakes: { ...NO_BRAKES } });
+  }
+}
+
+/** One Zwift Ride side. Left and right are separate BLE devices. */
+export class ZwiftRide implements Controller {
+  readonly connection: BleConnection;
+  readonly #keypad = new KeypadEvents();
+  readonly buttons = this.#keypad.buttons;
+  readonly brakes = this.#keypad.brakes;
 
   constructor(side: RideSide) {
     this.connection = new BleConnection(
@@ -157,7 +180,7 @@ export class ZwiftRide implements Controller {
       },
       (server) => this.#setup(server),
     );
-    this.connection.status.on((s) => s === 'disconnected' && this.#update({ buttons: 0, brakes: { ...NO_BRAKES } }));
+    this.connection.status.on((s) => s === 'disconnected' && this.#keypad.release());
   }
 
   async #setup(server: BluetoothRemoteGATTServer): Promise<void> {
@@ -169,7 +192,7 @@ export class ZwiftRide implements Controller {
     events.oncharacteristicvaluechanged = () => {
       const keypad = events.value && parseKeypad(events.value);
       if (keypad) {
-this.#update(keypad);
+this.#keypad.update(keypad);
 }
     };
     await events.startNotifications();
@@ -178,17 +201,5 @@ this.#update(keypad);
 
     const rx = await service.getCharacteristic(SYNC_RX_CHAR);
     await (rx.properties.write ? rx.writeValueWithResponse(HANDSHAKE) : rx.writeValueWithoutResponse(HANDSHAKE));
-  }
-
-  #update({ buttons, brakes }: Keypad): void {
-    const events = diffButtons(this.#pressed, buttons);
-    this.#pressed = buttons;
-    for (const e of events) {
-this.buttons.emit(e);
-}
-    if (brakes.left !== this.#brakes.left || brakes.right !== this.#brakes.right) {
-      this.#brakes = brakes;
-      this.brakes.emit(brakes);
-    }
   }
 }
