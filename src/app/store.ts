@@ -4,6 +4,7 @@
 
 import { ActivityController } from '@/core/activity/controller';
 import { workJ } from '@/core/activity/energy';
+import type { RideMetricId } from '@/core/ride-metrics';
 import { elevationChange } from '@/core/activity/fit';
 import { ActivityHistory, type ActivityDetails, type ActivityEntry } from '@/core/activity/history';
 import { ActivityPersistence } from '@/core/activity/persistence';
@@ -77,6 +78,7 @@ interface AppSettings extends RouteSettings, Partial<HrZoneSettings> {
   rideView?: RideView;
   rideLayout?: RideLayout;
   autoFullscreen?: boolean;
+  hiddenTiles?: RideMetricId[];
   mapOrientation?: MapOrientation;
   exploreElevation?: ExploreElevation;
   shiftingModelId?: string;
@@ -170,6 +172,7 @@ export interface AppState extends HrZoneSettings {
   rideView: RideView;
   rideLayout: RideLayout;
   autoFullscreen: boolean;
+  hiddenTiles: readonly RideMetricId[];
   mapOrientation: MapOrientation;
   exploreElevation: ExploreElevation;
 }
@@ -219,6 +222,7 @@ const settingsState = (s: AppSettings) => ({
   rideView: s.rideView ?? 'streetView',
   rideLayout: s.rideLayout ?? 'hud',
   autoFullscreen: s.autoFullscreen ?? false,
+  hiddenTiles: s.hiddenTiles ?? [],
   mapOrientation: (s.mapOrientation === 'heading' ? 'heading' : 'north') as MapOrientation,
   exploreElevation: (s.exploreElevation === 'manual' ? 'manual' : 'terrain') as ExploreElevation,
 });
@@ -707,6 +711,12 @@ return false;
   setAutoFullscreen(autoFullscreen: boolean): void {
     this.#save({ autoFullscreen });
     this.#set({ autoFullscreen });
+  }
+
+  setTileVisible(id: RideMetricId, visible: boolean): void {
+    const hiddenTiles = [...this.state.hiddenTiles.filter((t) => t !== id), ...(visible ? [] : [id])];
+    this.#save({ hiddenTiles });
+    this.#set({ hiddenTiles });
   }
 
   async saveActivity(): Promise<void> {

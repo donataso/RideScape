@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { RIDE_METRICS } from '@/core/ride-metrics';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { backupFileName, type ImportMode } from '@/core/backup';
 import type { DatabaseKey } from '@/core/databases';
@@ -155,6 +156,20 @@ export function SettingsScreen() {
               <Switch id="auto-fullscreen" checked={app.autoFullscreen} onCheckedChange={(v) => store.setAutoFullscreen(v)} />
             </Row>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Ride screen tiles</CardTitle>
+          <CardDescription>Shown when riding without a route. A tile shows only when its source is connected.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          {RIDE_METRICS.map((m) => (
+            <Row key={m.id} label={m.label} htmlFor={`tile-${m.id}`}>
+              <Switch id={`tile-${m.id}`} checked={!app.hiddenTiles.includes(m.id)} onCheckedChange={(v) => store.setTileVisible(m.id, v)} />
+            </Row>
+          ))}
         </CardContent>
       </Card>
 

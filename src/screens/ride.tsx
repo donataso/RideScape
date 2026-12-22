@@ -69,6 +69,7 @@ import { caloriesKcal } from '@/core/activity/energy';
 import { DEFAULT_BIKE_ID, DEFAULT_BIKE_NAME } from '@/core/bike';
 import { convert, fmt, fmtUnit, formatDuration, unitSystem } from '@/core/format';
 import { HR_ZONE_COLORS, hrZoneOf } from '@/core/hr-zones';
+import { rideMetricLabel, type RideMetricId } from '@/core/ride-metrics';
 import { routeStats } from '@/core/route/stats';
 import { DistanceGlide } from '@/core/route/glide';
 import { ExplorePicker } from './explore-picker';
@@ -81,7 +82,7 @@ import { toast } from 'sonner';
 type Mode = 'streetView' | 'map' | 'mapless';
 
 interface Metric {
-  id: string;
+  id: RideMetricId;
   label: string;
   value: string;
   unit?: string;
@@ -99,21 +100,21 @@ function metricsOf(app: AppState): Metric[] {
   const hrm = app.devices.hrm.status === 'connected';
   const hrZone = app.heartRate === undefined ? 0 : hrZoneOf(app.hrZones, app.heartRate);
   const shifter = app.devices.rideLeft.status === 'connected' || app.devices.rideRight.status === 'connected';
-  const list: (Metric | false)[] = [
-    trainer && { id: 'power', color: 'var(--chart-3)', label: 'Power', value: fmt(app.bike.powerW), unit: 'W', icon: Zap },
-    trainer && { id: 'cadence', color: 'oklch(0.64 0.15 250)', label: 'Cadence', value: fmt(app.bike.cadenceRpm), unit: 'rpm', icon: Activity },
-    hrm && { id: 'hr', color: HR_ZONE_COLORS[hrZone - 1] ?? 'var(--chart-2)', label: 'Heart rate', value: fmt(app.heartRate), unit: hrZone ? `bpm Z${hrZone}` : 'bpm', icon: HeartPulse },
-    trainer && { id: 'speed', color: 'oklch(0.68 0.13 190)', label: 'Speed', value: fmt(convert(u.speed, app.bike.speedKmh), 1), unit: u.speed.unit, icon: Gauge },
-    shifter && { id: 'gear', color: 'oklch(0.6 0.18 300)', label: 'Gear', value: app.gear.value, unit: app.gear.unit, icon: Settings2 },
-    { id: 'grade', color: 'oklch(0.74 0.15 75)', label: 'Grade', value: app.trainerGrade.toFixed(1), unit: '%', icon: ArrowUpRight },
-    { id: 'time', color: 'oklch(0.62 0.1 230)', label: 'Time', value: formatDuration(app.activity.timerMs), icon: Clock },
-    { id: 'distance', color: 'oklch(0.65 0.16 150)', label: 'Distance', value: u.distance.fromMetric(app.activity.distanceM).toFixed(2), unit: u.distance.unit, icon: RouteIcon },
-    { id: 'ascent', color: 'oklch(0.62 0.14 120)', label: 'Elevation gain', value: fmt(convert(u.elevation, app.activity.ascentM)), unit: u.elevation.unit, icon: Mountain },
-    { id: 'descent', color: 'oklch(0.6 0.12 200)', label: 'Elevation loss', value: fmt(convert(u.elevation, app.activity.descentM)), unit: u.elevation.unit, icon: TrendingDown },
-    trainer && { id: 'calories', color: 'oklch(0.66 0.19 40)', label: 'Calories', value: fmt(caloriesKcal(app.activity.workJ)), unit: 'kcal', icon: Flame },
-    !!app.ridePosition && { id: 'left', color: 'oklch(0.64 0.2 350)', label: 'To go', value: u.distance.fromMetric(app.ridePosition.remainingM).toFixed(2), unit: u.distance.unit, icon: Flag },
+  const list: (Omit<Metric, 'label'> | false)[] = [
+    trainer && { id: 'power', color: 'var(--chart-3)', value: fmt(app.bike.powerW), unit: 'W', icon: Zap },
+    trainer && { id: 'cadence', color: 'oklch(0.64 0.15 250)', value: fmt(app.bike.cadenceRpm), unit: 'rpm', icon: Activity },
+    hrm && { id: 'hr', color: HR_ZONE_COLORS[hrZone - 1] ?? 'var(--chart-2)', value: fmt(app.heartRate), unit: hrZone ? `bpm Z${hrZone}` : 'bpm', icon: HeartPulse },
+    trainer && { id: 'speed', color: 'oklch(0.68 0.13 190)', value: fmt(convert(u.speed, app.bike.speedKmh), 1), unit: u.speed.unit, icon: Gauge },
+    shifter && { id: 'gear', color: 'oklch(0.6 0.18 300)', value: app.gear.value, unit: app.gear.unit, icon: Settings2 },
+    { id: 'grade', color: 'oklch(0.74 0.15 75)', value: app.trainerGrade.toFixed(1), unit: '%', icon: ArrowUpRight },
+    { id: 'time', color: 'oklch(0.62 0.1 230)', value: formatDuration(app.activity.timerMs), icon: Clock },
+    { id: 'distance', color: 'oklch(0.65 0.16 150)', value: u.distance.fromMetric(app.activity.distanceM).toFixed(2), unit: u.distance.unit, icon: RouteIcon },
+    { id: 'ascent', color: 'oklch(0.62 0.14 120)', value: fmt(convert(u.elevation, app.activity.ascentM)), unit: u.elevation.unit, icon: Mountain },
+    { id: 'descent', color: 'oklch(0.6 0.12 200)', value: fmt(convert(u.elevation, app.activity.descentM)), unit: u.elevation.unit, icon: TrendingDown },
+    trainer && { id: 'calories', color: 'oklch(0.66 0.19 40)', value: fmt(caloriesKcal(app.activity.workJ)), unit: 'kcal', icon: Flame },
+    !!app.ridePosition && { id: 'left', color: 'oklch(0.64 0.2 350)', value: u.distance.fromMetric(app.ridePosition.remainingM).toFixed(2), unit: u.distance.unit, icon: Flag },
   ];
-  return list.filter((m): m is Metric => !!m);
+  return list.filter((m): m is Omit<Metric, 'label'> => !!m).map((m) => ({ ...m, label: rideMetricLabel(m.id) }));
 }
 
 interface Props {
@@ -166,7 +167,7 @@ function ActiveRide({ app, floatingMenu, onOpenNav }: { app: AppState; floatingM
         )}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
           <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-            {metrics.map((m) => (
+            {metrics.filter((m) => !app.hiddenTiles.includes(m.id)).map((m) => (
               <MetricTile key={m.id} metric={m} />
             ))}
           </div>
