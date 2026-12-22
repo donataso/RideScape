@@ -13,7 +13,7 @@ export interface Connection {
   readonly name?: string;
   connect(): Promise<void>;
   reconnect(): Promise<void>;
-  /** Reconnects to a known device without user interaction. Returns false if not found. */
+  /** Selects a known device without user interaction; a real device stays disconnected. Returns false if not found. */
   restore(id: string): Promise<boolean>;
   disconnect(): void;
 }

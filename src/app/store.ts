@@ -231,6 +231,8 @@ const gearingChanged = (a: Bike, b: Bike) =>
   a.shiftMode !== b.shiftMode || a.chainrings.join() !== b.chainrings.join() || a.cassette.join() !== b.cassette.join();
 
 const strongest = (values: number[]) => values.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
+export const reconnectable = (view: DeviceView) => view.known && !view.sim && view.status === 'disconnected';
+
 const restorable = (id?: string): id is string => !!id && !id.startsWith(SIM_ID_PREFIX);
 
 function sessionStorageOrUndefined(): Storage | undefined {
@@ -436,7 +438,7 @@ return;
         if (sims.includes(key)) {
 void this.run(() => this.slots[key].connectSim());
 } else if (restorable(id)) {
-void this.run(() => this.slots[key].restore(id));
+void this.slots[key].restore(id).catch(() => undefined);
 }
       }
     });
@@ -496,6 +498,20 @@ await this.#recoverActivity();
       await action();
     } catch (e) {
       this.errors.emit((e as Error).message);
+    }
+  }
+
+  /** Reconnects every known real device that is disconnected; one toast names the ones that failed. */
+  async connectAll(): Promise<void> {
+    const failed: string[] = [];
+    await Promise.all(
+      (Object.keys(this.slots) as SlotKey[])
+        .filter((key) => reconnectable(this.state.devices[key]))
+        .map((key) => this.slots[key].active.connection)
+        .map((c) => c.reconnect().catch(() => failed.push(c.name ?? 'Device'))),
+    );
+    if (failed.length) {
+      this.errors.emit(`Not connected: ${failed.join(', ')}`);
     }
   }
 

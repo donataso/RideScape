@@ -56,7 +56,7 @@ return false;
 return false;
 }
     this.#use(device);
-    await this.reconnect();
+    this.#set(this.#state);
     return true;
   }
 

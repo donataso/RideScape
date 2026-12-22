@@ -11,11 +11,13 @@ afterEach(() => vi.unstubAllGlobals());
 const connection = (setup = vi.fn(async () => {})) => new BleConnection({ acceptAllDevices: true }, setup);
 
 describe('BleConnection', () => {
-  it('restores a known device by id', async () => {
+  it('selects a known device by id without connecting', async () => {
     stubBluetooth(fakeDevice({}, 'a'), fakeDevice({}, 'b', 'Kickr'));
-    const c = connection();
+    const setup = vi.fn(async () => {});
+    const c = connection(setup);
     expect(await c.restore('b')).toBe(true);
-    expect(c.state).toBe('connected');
+    expect(c.state).toBe('disconnected');
+    expect(setup).not.toHaveBeenCalled();
     expect(c.name).toBe('Kickr');
   });
 

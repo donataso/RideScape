@@ -4,7 +4,7 @@
 
 import { Activity, Bluetooth, BluetoothOff, Gamepad2, HeartPulse, Info, type LucideIcon } from 'lucide-react';
 import { DEBUG, useApp } from '@/app/hooks';
-import { store, type DeviceView, type SlotKey } from '@/app/store';
+import { reconnectable, store, type DeviceView, type SlotKey } from '@/app/store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,6 +20,8 @@ const STATUS_VARIANT = { connected: 'default', connecting: 'secondary', disconne
 
 export function DevicesScreen() {
   const app = useApp();
+  const anyReconnectable = SLOTS.some(({ key }) => reconnectable(app.devices[key]));
+  const anyConnecting = SLOTS.some(({ key }) => app.devices[key].status === 'connecting');
   return (
     <div className="flex flex-col gap-4 p-4 pb-[max(env(safe-area-inset-bottom),1rem)]">
       {!store.bluetooth && (
@@ -27,9 +29,12 @@ export function DevicesScreen() {
       )}
       {store.restoreHint && (
         <Hint icon={Info}>
-          Auto-reconnect needs <code className="text-xs">chrome://flags/#enable-web-bluetooth-new-permissions-backend</code>.
+          Connect all needs <code className="text-xs">chrome://flags/#enable-web-bluetooth-new-permissions-backend</code>.
         </Hint>
       )}
+      <Button className="self-start" disabled={!anyReconnectable || anyConnecting} onClick={() => void store.connectAll()}>
+        <Bluetooth /> Connect all
+      </Button>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {SLOTS.map(({ key, title, icon: Icon }) => (
           <DeviceCard key={key} slot={key} title={title} icon={Icon} view={app.devices[key]} />
@@ -37,7 +42,6 @@ export function DevicesScreen() {
       </div>
     </div>
   );
-
 }
 
 function Hint({ icon: Icon, children }: { icon: LucideIcon; children: React.ReactNode }) {
