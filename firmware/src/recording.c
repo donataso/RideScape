@@ -5,5 +5,5 @@ LOG_MODULE_REGISTER(recording, LOG_LEVEL_INF);
 
 int recording_init(void)
 {
-	return 0;
+    return 0;
 }

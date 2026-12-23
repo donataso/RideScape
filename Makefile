@@ -18,8 +18,16 @@ FW_BUILD = $(CURDIR)/.build/firmware$(if $(filter true,$(DEBUG)),-debug)
 FW_DEBUG_CONF = $(if $(filter true,$(DEBUG)),-- -Dfirmware_EXTRA_CONF_FILE=$(FW_DIR)/debug.conf)
 FW_APP_BUILD = $(FW_BUILD)/firmware
 FW_PORT = $(firstword $(wildcard /dev/serial/by-id/*RideScape*))
+FW_TEST_BUILD = $(CURDIR)/.build/firmware-test
+FW_TIDY_DB = $(CURDIR)/.build/firmware-tidy
+FW_SOURCES = $(shell find $(FW_DIR)/src $(FW_DIR)/lib $(FW_DIR)/tests -name '*.c' -o -name '*.h' | grep -v font_data.c)
+FW_MAX_LINE_LENGTH = 240
 
-.PHONY: install dev build test lint lint-fix notice notice-check hr-proxy hr-proxy-flash firmware firmware-flash
+# Clang's own warnings are dropped, its errors are not.
+TIDY_FILTER = awk '/^([^[:space:]].*: )?(error|warning): .*\[.*\]$$/ { keep = ($$0 !~ /clang-diagnostic/ || $$0 ~ /clang-diagnostic-error/); if (keep) found = 1 } keep { print } END { exit found }'
+
+.PHONY: install dev build test lint lint-fix web-test web-lint web-lint-fix notice notice-check hr-proxy hr-proxy-flash \
+	firmware firmware-flash firmware-test firmware-format firmware-format-check firmware-tidy firmware-lint
 
 install:
 	$(DOCKER) node:22-alpine npm install
@@ -30,13 +38,19 @@ dev:
 build:
 	$(DOCKER) node:22-alpine npm run build
 
-test:
+test: web-test firmware-test
+
+lint: notice-check web-lint firmware-lint
+
+lint-fix: web-lint-fix firmware-format
+
+web-test:
 	$(DOCKER) node:22-alpine npm test
 
-lint: notice-check
+web-lint:
 	$(DOCKER) node:22-alpine npm run lint
 
-lint-fix:
+web-lint-fix:
 	$(DOCKER) node:22-alpine npm run lint -- --fix
 
 NOTICE_BUILD = .build/notice
@@ -67,3 +81,23 @@ firmware:
 # First time, or when the app does not run: double-tap the reset button.
 firmware-flash:
 	python3 $(FW_DIR)/scripts/flash.py $(FW_APP_BUILD)/zephyr/zephyr.uf2 $(if $(FW_PORT),--port $(FW_PORT))
+
+firmware-test:
+	cd $(NCS_ANT) && $(WEST) build --no-sysbuild -p auto -b native_sim/native/64 -s $(FW_DIR)/tests/unit -d $(FW_TEST_BUILD) -t run
+
+firmware-format:
+	clang-format -i $(FW_SOURCES)
+
+firmware-format-check:
+	clang-format --dry-run --Werror $(FW_SOURCES)
+	@! grep -nE '.{$(shell expr $(FW_MAX_LINE_LENGTH) + 1)}' $(FW_SOURCES)
+
+# Needs the builds of `make firmware` and `make firmware-test`.
+firmware-tidy:
+	@test -d $(FW_APP_BUILD) || (echo "firmware is not built" && exit 1)
+	@test -d $(FW_TEST_BUILD) || (echo "firmware-test is not built" && exit 1)
+	python3 $(FW_DIR)/scripts/gen_tidy_db.py $(FW_APP_BUILD) $(FW_TEST_BUILD) $(FW_TIDY_DB)/compile_commands.json
+	python3 -c "import json,sys; print('\n'.join(sorted({e['file'] for e in json.load(open(sys.argv[1]))})))" $(FW_TIDY_DB)/compile_commands.json \
+		| xargs -P$(shell nproc) -I{} clang-tidy -p $(FW_TIDY_DB) --quiet {} 2>/dev/null | $(TIDY_FILTER)
+
+firmware-lint: firmware-format-check firmware-tidy

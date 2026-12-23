@@ -16,24 +16,24 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
 int main(void)
 {
-	display_init();
-	ant_hr_init();
+    display_init();
+    ant_hr_init();
 
-	int err = bt_enable(NULL);
+    int err = bt_enable(NULL);
 
-	if (err) {
-		LOG_ERR("bt_enable: %d", err);
-		return err;
-	}
-	settings_load();
+    if (err) {
+        LOG_ERR("bt_enable: %d", err);
+        return err;
+    }
+    settings_load();
 
-	recording_init();
-	hr_source_init();
-	ble_hr_init();
-	ftms_init();
-	zwift_init();
-	proxy_init();
-	central_init();
+    recording_init();
+    hr_source_init();
+    ble_hr_init();
+    ftms_init();
+    zwift_init();
+    proxy_init();
+    central_init();
 
-	return 0;
+    return 0;
 }
