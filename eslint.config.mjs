@@ -8,7 +8,7 @@ import reactHooks from "eslint-plugin-react-hooks"
 import tseslint from "typescript-eslint"
 
 export default tseslint.config(
-  { ignores: [".build", "dist", "dev-dist", "firmware", "src/components/ui"] },
+  { ignores: [".build", "dev-dist", "firmware", "hr-proxy", "src/components/ui"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

@@ -52,16 +52,16 @@ Logic is in `src/core`, with tests. Screens are in `src/screens`. See [AGENTS.md
 
 ## ANT+ heart rate bridge
 
-`firmware/` holds a config for an nRF52840 dongle. It receives an ANT+ heart rate monitor and sends it as a Bluetooth heart rate device. This needs the nRF Connect SDK with the ANT add-on and `nrfutil`.
+`hr-proxy/` holds a config for an nRF52840 dongle. It receives an ANT+ heart rate monitor and sends it as a Bluetooth heart rate device. This needs the nRF Connect SDK with the ANT add-on and `nrfutil`.
 
 ```bash
-make firmware
+make hr-proxy
 ```
 
 Press the dongle's RESET button, then:
 
 ```bash
-make flash
+make hr-proxy-flash
 ```
 
 ## Data sources

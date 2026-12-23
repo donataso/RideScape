@@ -5,15 +5,17 @@
 USB-powered device that controls the trainer and shows live data without a phone or PC. The web app does config, GPX upload and FIT export.
 
 ## Hardware
-- nRF52840 board with QSPI flash (for example, Seeed XIAO nRF52840).
-- 160×128 SPI TFT (ST7735). Size not final.
+- nRF52840 Pro Micro (nice!nano v2 clone), Zephyr board `promicro_nrf52840`. No external flash.
+- 160×128 SPI TFT (ST7735S). BL wired to 3.3 V, always on.
 - USB power. No battery, no RTC.
 
 ## Firmware
-- Zephyr (nRF Connect SDK) with Garmin's ANT for nRF Connect SDK.
+- nRF Connect SDK with Garmin's ANT for nRF Connect SDK.
 - BLE central to sensors and BLE peripheral to the web app at the same time.
 - ANT+ at the same time as BLE.
-- LittleFS on QSPI flash.
+- Factory Adafruit UF2 bootloader, board variant `promicro_nrf52840/nrf52840/uf2`. LittleFS in the storage partition.
+- Flashing over USB: a 1200-baud touch makes the app reboot into the UF2 drive, and `scripts/flash.py` copies the image.
+- `scripts/serial_dfu.py`: first flash of a board whose app only starts the bootloader's serial DFU.
 
 ## Devices
 - FTMS trainer (BLE): Indoor Bike Data, Control Point (simulation grade, wheel circumference).
@@ -34,26 +36,27 @@ USB-powered device that controls the trainer and shows live data without a phone
 - Pairing from the web app: the web app sends a scan command, the device returns the results, the user selects one, and the device saves it.
 
 ## HR source
-- Prefer ANT+. BLE HR stays connected in the background.
-- If the active source sends no data for 3 s, change to the other source if it sends data.
-- Do not change back unless the new source also drops.
-- Detect a BLE dropout from missing notifications, not from the disconnect event.
+One HR source hides ANT+ and BLE. Both stay connected.
+- Report each ANT+ message.
+- When no ANT+ message has arrived for 1 s, report each BLE notification.
+- When no data has arrived from either for 3 s, show no HR.
 
 ## Recording
-- The device stores raw samples (power, cadence, HR, speed, grade) and each ride's start as an uptime value.
-- The web app downloads the samples and builds the FIT file with `src/core/activity/fit.ts`.
+- Ride header: start as an uptime value.
+- Samples: power, cadence, HR and trainer speed at 1 s, delta-compressed. Grade only when it changes.
+- The web app downloads the ride and builds the FIT file with `src/core/activity/fit.ts`.
 - Start time = web app clock − device uptime + ride start uptime. After a power cycle, the user enters the start date and time in the web app.
 
 ## Web app link
 - Custom BLE config service: settings, scan, pairing.
-- MCUmgr over BLE: file upload and download, firmware update.
+- MCUmgr over BLE: file upload and download.
 
 ## Proxy protocol
 In proxy mode the web app connects only to the device. UUIDs and bit values are defined in `src/core/setups/ridescape.ts`.
 
 - Advertise `PROXY_SERVICE`. Also serve standard FTMS and HRS on the same connection.
 - FTMS: Indoor Bike Data is forwarded from the trainer. Control Point accepts Request Control, Start, Set Simulation and Set Wheel Circumference, and always answers success. The device keeps the latest values and sends them to the trainer, also after the trainer reconnects. The web app does the virtual gearing.
-- HRS: Heart Rate Measurement from the active HR source.
+- HRS: Heart Rate Measurement from the HR source.
 - Custom service `PROXY_SERVICE`. All its characteristics need an encrypted link, so the first read starts pairing. Pair once in the OS (Chrome on Linux and Windows cancels passkey entry), with the passkey shown on the device screen. Chrome then uses the bond.
   - `STATUS_CHAR` (read, notify): 1 byte, bit set = downstream device connected. Bits: `LINK_BITS`. The web app reads it first.
   - `KEYPAD_CHAR` (notify): 7 bytes, sent when a controller state changes.
@@ -62,3 +65,7 @@ In proxy mode the web app connects only to the device. UUIDs and bit values are 
     - byte 5: left brake, int8, −100–100.
     - byte 6: right brake, int8, −100–100.
   - `SETTINGS_CHAR` (read, write): format not defined yet.
+
+## Open questions
+- BLE OTA: no MCUboot, so OTA must use the bootloader's BLE DFU (legacy Nordic DFU) from the web app.
+- Flash layout: the board's default storage partition is small, and a BLE DFU uses the free app area for the new image.

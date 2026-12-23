@@ -56,6 +56,8 @@ export default defineConfig({
   define: { 'import.meta.env.DEBUG': JSON.stringify(process.env.DEBUG === 'true') },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
+    outDir: '.build/web',
+    emptyOutDir: true,
     chunkSizeWarningLimit: 1500,
     rollupOptions: { output: { manualChunks: { maplibre: ['maplibre-gl'], recharts: ['recharts'] } } },
   },
