@@ -10,14 +10,27 @@ import { SimTrainer } from '../sim/trainer';
 import { FakeCharacteristic, fakeDevice, stubBluetooth, view } from '../testing/fake-gatt';
 import { BUTTON_BITS } from '../zwift-ride';
 import {
+  encodeForget,
+  encodeScan,
+  encodeSelect,
+  encodeSettings,
+  encodeStopScan,
   KEYPAD_CHAR,
   LINK_BITS,
+  PAIRED_CHAR,
+  PAIRING_CHAR,
+  PAIRING_OP,
   parseLinks,
+  parsePaired,
+  parsePairingEvent,
   parseProxyKeypad,
+  parseSettings,
   PROXY_SERVICE,
   rideScape,
   RideScapeDevice,
+  SETTINGS_CHAR,
   STATUS_CHAR,
+  type ScanResult,
 } from './ridescape';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -53,9 +66,88 @@ describe('parseProxyKeypad', () => {
   });
 });
 
+const ADDR = [0x06, 0x05, 0x04, 0x03, 0x02, 0xc1];
+const ADDR_TEXT = 'C1:02:03:04:05:06';
+const text = (s: string) => [...new TextEncoder().encode(s)];
+const pairedRecord = (slot: number, name = '', addr = ADDR) => [slot, 1, ...addr, name.length, ...text(name)];
+
+describe('settings codec', () => {
+  it('reads flags and ANT+ numbers', () => {
+    expect(parseSettings(view(0x01, 0x39, 0x30, 0x34, 0x12))).toEqual({ autoConnect: true, antHr: 12345, antHrInUse: 0x1234 });
+    expect(parseSettings(view(0x00, 0, 0))).toBeUndefined();
+  });
+
+  it('writes flags and the locked number', () => {
+    expect([...encodeSettings({ autoConnect: false, antHr: 12345 })]).toEqual([0x00, 0x39, 0x30]);
+    expect([...encodeSettings({ autoConnect: true, antHr: 0 })]).toEqual([0x01, 0, 0]);
+  });
+});
+
+describe('parsePaired', () => {
+  it('reads all records', () => {
+    const bytes = [...pairedRecord(0, 'KICKR'), ...pairedRecord(1, '', [0, 0, 0, 0, 0, 0]), ...pairedRecord(3, 'RIDE R')];
+    expect(parsePaired(view(...bytes))).toEqual([
+      { slot: 'trainer', device: { type: 1, address: ADDR_TEXT, name: 'KICKR' } },
+      { slot: 'hrm' },
+      { slot: 'right', device: { type: 1, address: ADDR_TEXT, name: 'RIDE R' } },
+    ]);
+  });
+
+  it('skips unknown slots and stops at a short record', () => {
+    expect(parsePaired(view(...pairedRecord(9, 'X'), ...pairedRecord(2, 'L'), 0, 1))).toEqual([
+      { slot: 'left', device: { type: 1, address: ADDR_TEXT, name: 'L' } },
+    ]);
+  });
+
+  it('clamps a truncated name', () => {
+    expect(parsePaired(view(...pairedRecord(0, 'KICKR').slice(0, -2)))[0]).toEqual({
+      slot: 'trainer',
+      device: { type: 1, address: ADDR_TEXT, name: 'KIC' },
+    });
+  });
+});
+
+describe('parsePairingEvent', () => {
+  it('reads a scan result', () => {
+    expect(parsePairingEvent(view(1, -60 & 0xff, 0, ...ADDR, ...text('HRM-Pro')))).toEqual({
+      slot: 'hrm',
+      rssi: -60,
+      type: 0,
+      address: ADDR_TEXT,
+      name: 'HRM-Pro',
+    });
+  });
+
+  it('reads the end of the scan and rejects malformed events', () => {
+    expect(parsePairingEvent(view(PAIRING_OP.scanEnded))).toBe('ended');
+    expect(parsePairingEvent(view(0, 0, 0))).toBeUndefined();
+    expect(parsePairingEvent(view(7, 0, 0, ...ADDR))).toBeUndefined();
+  });
+});
+
+describe('pairing commands', () => {
+  it('encodes slot commands', () => {
+    expect([...encodeScan('left')]).toEqual([PAIRING_OP.scan, 2]);
+    expect([...encodeStopScan()]).toEqual([PAIRING_OP.stop]);
+    expect([...encodeForget('right')]).toEqual([PAIRING_OP.forget, 3]);
+  });
+
+  it('encodes the address least significant byte first', () => {
+    expect([...encodeSelect('trainer', { type: 1, address: ADDR_TEXT })]).toEqual([PAIRING_OP.select, 0, 1, ...ADDR]);
+    expect(() => encodeSelect('trainer', { type: 1, address: 'C1:02' })).toThrow();
+  });
+});
+
 function fakeRideScape() {
   const status = new FakeCharacteristic();
   const keypad = new FakeCharacteristic();
+  const settings = new FakeCharacteristic();
+  const paired = new FakeCharacteristic();
+  const pairing = new FakeCharacteristic();
+  const pairingWrites: number[][] = [];
+  const settingsWrites: number[][] = [];
+  pairing.onWrite = (bytes) => pairingWrites.push([...bytes]);
+  settings.onWrite = (bytes) => settingsWrites.push([...bytes]);
   const cp = new FakeCharacteristic();
   const hr = new FakeCharacteristic();
   const order: string[] = [];
@@ -66,16 +158,22 @@ function fakeRideScape() {
   };
   stubBluetooth(
     fakeDevice({
-      [PROXY_SERVICE]: { [STATUS_CHAR]: status, [KEYPAD_CHAR]: keypad },
+      [PROXY_SERVICE]: {
+        [STATUS_CHAR]: status,
+        [KEYPAD_CHAR]: keypad,
+        [SETTINGS_CHAR]: settings,
+        [PAIRED_CHAR]: paired,
+        [PAIRING_CHAR]: pairing,
+      },
       fitness_machine: { indoor_bike_data: new FakeCharacteristic(), fitness_machine_control_point: cp },
       heart_rate: { heart_rate_measurement: hr },
     }),
   );
-  return { status, keypad, hr, order };
+  return { status, keypad, hr, order, settings, paired, pairing, pairingWrites, settingsWrites };
 }
 
 describe('RideScapeDevice', () => {
-  it('reads the encrypted status before FTMS', async () => {
+  it('reads the status before FTMS', async () => {
     const fake = fakeRideScape();
     fake.status.value = view(LINK_BITS.trainer);
     const device = new RideScapeDevice();
@@ -156,5 +254,61 @@ describe('rideScape setup', () => {
     expect([s.trainer, s.heartRate, s.left, s.right].map((d) => d.connection.state)).toEqual(Array(4).fill('connected'));
     setup.devices[0].slot.active.connection.disconnect();
     expect(s.trainer.connection.state).toBe('disconnected');
+  });
+});
+
+describe('RideScapeConfig', () => {
+  it('reads settings and paired devices on connect and follows notifications', async () => {
+    const fake = fakeRideScape();
+    fake.settings.value = view(0x01, 0, 0, 0x39, 0x30);
+    fake.paired.value = view(...pairedRecord(0, 'KICKR'));
+    const device = new RideScapeDevice();
+    await device.connection.connect();
+    expect(device.config.settings).toEqual({ autoConnect: true, antHr: 0, antHrInUse: 12345 });
+    expect(device.config.paired[0]).toEqual({ slot: 'trainer', device: { type: 1, address: ADDR_TEXT, name: 'KICKR' } });
+    expect(device.config.paired[1]).toEqual({ slot: 'hrm' });
+
+    fake.paired.notify(pairedRecord(0, '', [0, 0, 0, 0, 0, 0]));
+    fake.settings.notify([0x00, 0x39, 0x30, 0x39, 0x30]);
+    expect(device.config.paired[0]).toEqual({ slot: 'trainer' });
+    expect(device.config.settings).toEqual({ autoConnect: false, antHr: 12345, antHrInUse: 12345 });
+  });
+
+  it('sends commands and passes scan events', async () => {
+    const fake = fakeRideScape();
+    const device = new RideScapeDevice();
+    await device.connection.connect();
+    const results: ScanResult[] = [];
+    let ended = 0;
+    device.config.scanResult.on((r) => results.push(r));
+    device.config.scanEnded.on(() => ended++);
+
+    await device.config.startScan('hrm');
+    fake.pairing.notify([1, -50 & 0xff, 0, ...ADDR]);
+    fake.pairing.notify([PAIRING_OP.scanEnded]);
+    await device.config.select('hrm', { type: 0, address: ADDR_TEXT });
+    await device.config.forget('left');
+    await device.config.setSettings({ autoConnect: true, antHr: 7 });
+
+    expect(results).toEqual([{ slot: 'hrm', rssi: -50, type: 0, address: ADDR_TEXT, name: '' }]);
+    expect(ended).toBe(1);
+    expect(fake.pairingWrites).toEqual([
+      [PAIRING_OP.scan, 1],
+      [PAIRING_OP.select, 1, 0, ...ADDR],
+      [PAIRING_OP.forget, 2],
+    ]);
+    expect(fake.settingsWrites).toEqual([[0x01, 7, 0]]);
+  });
+
+  it('clears state and rejects commands after disconnect', async () => {
+    fakeRideScape().settings.value = view(0x01, 0, 0, 0, 0);
+    const device = new RideScapeDevice();
+    await device.connection.connect();
+    let ended = 0;
+    device.config.scanEnded.on(() => ended++);
+    device.connection.disconnect();
+    expect(device.config.settings).toBeUndefined();
+    expect(ended).toBe(1);
+    await expect(device.config.startScan('trainer')).rejects.toThrow();
   });
 });

@@ -14,6 +14,8 @@ import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { DeviceKind, SetupDevice } from '@/core/setup';
 import { SETUP_TYPES } from '@/core/setups';
+import { rideScapeConfigOf } from '@/core/setups/ridescape';
+import { RideScapeSettings } from '@/screens/ridescape-settings';
 
 export const DEVICE_ICONS: Record<DeviceKind, LucideIcon> = {
   trainer: Activity,
@@ -38,7 +40,13 @@ export function DevicesScreen({ detailId, onOpen, onBack }: Props) {
   const devices = store.setup.devices;
   if (detailId) {
     const device = devices.find((d) => d.key === detailId && d.hasSettings);
-    return <DetailPage title={device ? `${device.title} settings` : 'Device not found'} onBack={onBack} />;
+    const config = device && rideScapeConfigOf(device);
+    const connected = !!device && device.slot.active === device.slot.real && app.devices[device.key].status === 'connected';
+    return (
+      <DetailPage title={device ? `${device.title} settings` : 'Device not found'} onBack={onBack}>
+        {config && <RideScapeSettings config={config} connected={connected} />}
+      </DetailPage>
+    );
   }
   const anyReconnectable = devices.some(({ key }) => reconnectable(app.devices[key]));
   const anyConnecting = devices.some(({ key }) => app.devices[key].status === 'connecting');

@@ -25,5 +25,3 @@ int display_init(void);
 void display_set_link(enum display_link link, bool connected);
 /* Ride time in seconds. DISPLAY_NO_VALUE shows "--". */
 void display_set_metric(enum display_metric metric, int32_t value);
-/* DISPLAY_NO_VALUE hides it. */
-void display_show_passkey(int32_t passkey);

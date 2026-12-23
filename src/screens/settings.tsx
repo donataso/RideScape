@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Download, Eye, EyeOff, ExternalLink, Plus, Upload } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { fullscreenSupported } from '@/app/fullscreen';
 import { useApp } from '@/app/hooks';
@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/number-input';
+import { Row } from '@/components/row';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { RIDE_METRICS } from '@/core/ride-metrics';
@@ -412,34 +414,5 @@ void restore(pending.key, pending.text, m.mode);
         </DialogContent>
       </Dialog>
     </Card>
-  );
-}
-
-function Row({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
-    </div>
-  );
-}
-
-function NumberInput({ id, value, min, onCommit }: { id: string; value: number; min?: number; onCommit: (v: number) => void }) {
-  return (
-    <Input
-      id={id}
-      key={value}
-      type="number"
-      inputMode="decimal"
-      step={1}
-      min={min}
-      className="w-28 text-right tabular-nums"
-      defaultValue={value}
-      onBlur={(e) => {
-        onCommit(e.currentTarget.valueAsNumber);
-        e.currentTarget.value = String(value);
-      }}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-    />
   );
 }

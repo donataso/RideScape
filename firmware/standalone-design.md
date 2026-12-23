@@ -33,7 +33,7 @@ USB-powered device that controls the trainer and shows live data without a phone
 ## Connecting
 - At power-on, connect to the saved devices. Search only for the types that are not found.
 - Auto-connect setting, on by default: connect to the strongest-RSSI device of each missing type and save it.
-- Pairing from the web app: the web app sends a scan command, the device returns the results, the user selects one, and the device saves it.
+- Pairing from the web app: the web app sends a scan command, the device returns the results, the user selects one, and the device saves it and connects.
 
 ## HR source
 One HR source hides ANT+ and BLE. Both stay connected.
@@ -48,7 +48,7 @@ One HR source hides ANT+ and BLE. Both stay connected.
 - Start time = web app clock − device uptime + ride start uptime. After a power cycle, the user enters the start date and time in the web app.
 
 ## Web app link
-- Custom BLE config service: settings, scan, pairing.
+- `PROXY_SERVICE`: settings, scan, pairing.
 - MCUmgr over BLE: file upload and download.
 
 ## Proxy protocol
@@ -57,14 +57,17 @@ In proxy mode the web app connects only to the device. UUIDs and bit values are 
 - Advertise `PROXY_SERVICE`. Also serve standard FTMS and HRS on the same connection.
 - FTMS: Indoor Bike Data is forwarded from the trainer. Control Point accepts Request Control, Start, Set Simulation and Set Wheel Circumference, and always answers success. The device keeps the latest values and sends them to the trainer, also after the trainer reconnects. The web app does the virtual gearing.
 - HRS: Heart Rate Measurement from the HR source.
-- Custom service `PROXY_SERVICE`. All its characteristics need an encrypted link, so the first read starts pairing. Pair once in the OS (Chrome on Linux and Windows cancels passkey entry), with the passkey shown on the device screen. Chrome then uses the bond.
+- Custom service `PROXY_SERVICE`. No encryption or pairing; the web app connects directly. A new web connection replaces the old one.
   - `STATUS_CHAR` (read, notify): 1 byte, bit set = downstream device connected. Bits: `LINK_BITS`. The web app reads it first.
   - `KEYPAD_CHAR` (notify): 7 bytes, sent when a controller state changes.
     - byte 0: side, index in `KEYPAD_SIDES`.
     - bytes 1–4: button bits, uint32 LE, 1 = pressed. Bits: `BUTTON_BITS` in `src/core/zwift-ride.ts`.
     - byte 5: left brake, int8, −100–100.
     - byte 6: right brake, int8, −100–100.
-  - `SETTINGS_CHAR` (read, write): format not defined yet.
+  - Slot = index in `PAIR_SLOTS`. Address = type byte, then 6 bytes LE.
+  - `SETTINGS_CHAR` (read, write, notify): flags (`SETTINGS_AUTOCONNECT`), ANT+ HR device number (uint16 LE, `ANT_ANY_STRAP` = any), ANT+ HR device number in use (uint16 LE, 0 = none; ignored on write).
+  - `PAIRED_CHAR` (read, notify): records of slot, address (all zero = none), name length, name. A read gives all slots; a notification gives the changed slot.
+  - `PAIRING_CHAR` (write, notify): commands `PAIRING_OP` scan (slot), stop, select (slot, address), forget (slot). Select and forget disconnect the slot's current device. Notifications: scan result (slot, RSSI int8, address, name) for devices of the slot's type, repeated with a live RSSI; `scanEnded` when the scan stops (timeout, stop, select or web disconnect).
 
 ## Open questions
 - BLE OTA: no MCUboot, so OTA must use the bootloader's BLE DFU (legacy Nordic DFU) from the web app.

@@ -5,7 +5,6 @@
 #include "ant_hr.h"
 #include "central.h"
 #include "ble_hr.h"
-#include "config_service.h"
 #include "display.h"
 #include "ftms.h"
 #include "hr_source.h"
@@ -33,7 +32,6 @@ int main(void)
 	ble_hr_init();
 	ftms_init();
 	zwift_init();
-	config_service_init();
 	proxy_init();
 	central_init();
 

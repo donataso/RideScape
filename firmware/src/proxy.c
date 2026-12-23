@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
@@ -7,6 +9,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 
+#include "ant_hr.h"
+#include "central.h"
 #include "display.h"
 #include "ftms.h"
 #include "proxy.h"
@@ -16,6 +20,23 @@ LOG_MODULE_REGISTER(proxy, LOG_LEVEL_INF);
 #define PROXY_UUID(n) BT_UUID_128_ENCODE(0x85600000 + (n), 0x594e, 0x4c38, 0x812c, 0x69ca458fbf03)
 #define KEYPAD_LEN 7
 
+#define SETTINGS_LEN 5
+#define SETTINGS_WRITE_LEN 3
+#define SETTINGS_AUTOCONNECT BIT(0)
+
+#define ADDR_LEN (1 + BT_ADDR_SIZE)
+#define PAIRED_RECORD_MAX (1 + ADDR_LEN + 1 + CENTRAL_NAME_MAX)
+#define SCAN_RESULT_MAX (2 + ADDR_LEN + CENTRAL_NAME_MAX)
+#define PAIRING_CMD_MAX (2 + ADDR_LEN)
+
+enum pairing_op {
+	PAIRING_SCAN = 0x01,
+	PAIRING_STOP = 0x02,
+	PAIRING_SELECT = 0x03,
+	PAIRING_FORGET = 0x04,
+	PAIRING_SCAN_ENDED = 0xff,
+};
+
 #define FEATURE_CADENCE BIT(1)
 #define FEATURE_POWER BIT(14)
 #define TARGET_SIMULATION BIT(13)
@@ -24,6 +45,9 @@ LOG_MODULE_REGISTER(proxy, LOG_LEVEL_INF);
 static const struct bt_uuid_128 proxy_service = BT_UUID_INIT_128(PROXY_UUID(1));
 static const struct bt_uuid_128 status_char = BT_UUID_INIT_128(PROXY_UUID(2));
 static const struct bt_uuid_128 keypad_char = BT_UUID_INIT_128(PROXY_UUID(3));
+static const struct bt_uuid_128 settings_char = BT_UUID_INIT_128(PROXY_UUID(4));
+static const struct bt_uuid_128 paired_char = BT_UUID_INIT_128(PROXY_UUID(5));
+static const struct bt_uuid_128 pairing_char = BT_UUID_INIT_128(PROXY_UUID(6));
 
 static const uint8_t link_bits[DISPLAY_LINK_COUNT] = {
 	[DISPLAY_LINK_TRAINER] = 0x01,
@@ -118,18 +142,180 @@ BT_GATT_SERVICE_DEFINE(ftms_svc,
 #define IBD_ATTR (&ftms_svc.attrs[4])
 #define CP_ATTR (&ftms_svc.attrs[7])
 
+static void encode_settings(uint8_t *out)
+{
+	out[0] = central_autoconnect() ? SETTINGS_AUTOCONNECT : 0;
+	sys_put_le16(ant_hr_device_number(), &out[1]);
+	sys_put_le16(ant_hr_number_in_use(), &out[3]);
+}
+
+static ssize_t read_settings(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+			     uint16_t len, uint16_t offset)
+{
+	uint8_t value[SETTINGS_LEN];
+
+	encode_settings(value);
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, value, sizeof(value));
+}
+
+static uint8_t pending_settings[SETTINGS_WRITE_LEN];
+
+static void apply_settings(struct k_work *work)
+{
+	bool autoconnect = pending_settings[0] & SETTINGS_AUTOCONNECT;
+
+	if (autoconnect != central_autoconnect()) {
+		central_set_autoconnect(autoconnect);
+	}
+	ant_hr_set_device_number(sys_get_le16(&pending_settings[1]));
+	proxy_settings_changed();
+}
+
+static K_WORK_DEFINE(apply_settings_work, apply_settings);
+
+static ssize_t write_settings(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			      const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	if (offset || len < SETTINGS_WRITE_LEN || len > SETTINGS_LEN) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+	memcpy(pending_settings, buf, SETTINGS_WRITE_LEN);
+	k_work_submit(&apply_settings_work);
+	return len;
+}
+
+static void put_addr(uint8_t *out, const bt_addr_le_t *addr)
+{
+	out[0] = addr->type;
+	memcpy(&out[1], addr->a.val, BT_ADDR_SIZE);
+}
+
+static size_t encode_paired(enum central_slot slot, uint8_t *out)
+{
+	bt_addr_le_t addr = {0};
+	char name[CENTRAL_NAME_MAX + 1] = "";
+	size_t name_len;
+
+	central_paired(slot, &addr, name);
+	name_len = strlen(name);
+	out[0] = slot;
+	put_addr(&out[1], &addr);
+	out[1 + ADDR_LEN] = name_len;
+	memcpy(&out[2 + ADDR_LEN], name, name_len);
+	return 2 + ADDR_LEN + name_len;
+}
+
+static ssize_t read_paired(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+			   uint16_t len, uint16_t offset)
+{
+	uint8_t value[CENTRAL_SLOT_COUNT * PAIRED_RECORD_MAX];
+	size_t size = 0;
+
+	for (int i = 0; i < CENTRAL_SLOT_COUNT; i++) {
+		size += encode_paired(i, &value[size]);
+	}
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, value, size);
+}
+
+K_MSGQ_DEFINE(pairing_cmds, PAIRING_CMD_MAX, 4, 1);
+
+static void run_pairing_cmds(struct k_work *work)
+{
+	uint8_t cmd[PAIRING_CMD_MAX];
+
+	while (!k_msgq_get(&pairing_cmds, cmd, K_NO_WAIT)) {
+		switch (cmd[0]) {
+		case PAIRING_SCAN:
+			central_scan_start(cmd[1]);
+			break;
+		case PAIRING_STOP:
+			central_scan_stop();
+			break;
+		case PAIRING_SELECT: {
+			bt_addr_le_t addr = {.type = cmd[2]};
+
+			memcpy(addr.a.val, &cmd[3], BT_ADDR_SIZE);
+			central_select(cmd[1], &addr);
+			break;
+		}
+		case PAIRING_FORGET:
+			central_forget(cmd[1]);
+			break;
+		}
+	}
+}
+
+static K_WORK_DEFINE(pairing_work, run_pairing_cmds);
+
+static size_t pairing_cmd_len(uint8_t op)
+{
+	switch (op) {
+	case PAIRING_STOP:
+		return 1;
+	case PAIRING_SCAN:
+	case PAIRING_FORGET:
+		return 2;
+	case PAIRING_SELECT:
+		return 2 + ADDR_LEN;
+	default:
+		return 0;
+	}
+}
+
+static ssize_t write_pairing(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			     const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	const uint8_t *bytes = buf;
+	uint8_t cmd[PAIRING_CMD_MAX] = {0};
+
+	if (offset || !len) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+	size_t expected = pairing_cmd_len(bytes[0]);
+
+	if (!expected) {
+		return BT_GATT_ERR(BT_ATT_ERR_NOT_SUPPORTED);
+	}
+	if (len != expected) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+	if (len > 1 && bytes[1] >= CENTRAL_SLOT_COUNT) {
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+	}
+	memcpy(cmd, bytes, len);
+	if (k_msgq_put(&pairing_cmds, cmd, K_NO_WAIT)) {
+		return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+	}
+	k_work_submit(&pairing_work);
+	return len;
+}
+
 BT_GATT_SERVICE_DEFINE(proxy_svc,
 	BT_GATT_PRIMARY_SERVICE(&proxy_service),
 	BT_GATT_CHARACTERISTIC(&status_char.uuid, BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
-			       BT_GATT_PERM_READ_AUTHEN, read_status, NULL, NULL),
-	BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE_AUTHEN),
+			       BT_GATT_PERM_READ, read_status, NULL, NULL),
+	BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
 	BT_GATT_CHARACTERISTIC(&keypad_char.uuid, BT_GATT_CHRC_NOTIFY, BT_GATT_PERM_NONE, NULL,
 			       NULL, NULL),
-	BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE_AUTHEN),
+	BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_CHARACTERISTIC(&settings_char.uuid,
+			       BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE | BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_READ | BT_GATT_PERM_WRITE,
+			       read_settings, write_settings, NULL),
+	BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_CHARACTERISTIC(&paired_char.uuid, BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_READ, read_paired, NULL, NULL),
+	BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_CHARACTERISTIC(&pairing_char.uuid, BT_GATT_CHRC_WRITE | BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_WRITE, NULL, write_pairing, NULL),
+	BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
 );
 
 #define STATUS_ATTR (&proxy_svc.attrs[2])
 #define KEYPAD_ATTR (&proxy_svc.attrs[5])
+#define SETTINGS_ATTR (&proxy_svc.attrs[8])
+#define PAIRED_ATTR (&proxy_svc.attrs[11])
+#define PAIRING_ATTR (&proxy_svc.attrs[14])
 
 static void notify(const struct bt_gatt_attr *attr, const void *data, uint16_t len)
 {
@@ -138,6 +324,82 @@ static void notify(const struct bt_gatt_attr *attr, const void *data, uint16_t l
 	}
 }
 
+static uint16_t fit_mtu(uint16_t len)
+{
+	return web_conn ? MIN(len, bt_gatt_get_mtu(web_conn) - 3) : len;
+}
+
+static void notify_settings(struct k_work *work)
+{
+	uint8_t value[SETTINGS_LEN];
+
+	encode_settings(value);
+	notify(SETTINGS_ATTR, value, sizeof(value));
+}
+
+static K_WORK_DEFINE(settings_notify_work, notify_settings);
+
+void proxy_settings_changed(void)
+{
+	k_work_submit(&settings_notify_work);
+}
+
+static atomic_t paired_dirty;
+
+static void notify_paired(struct k_work *work)
+{
+	atomic_val_t dirty = atomic_clear(&paired_dirty);
+
+	for (int i = 0; i < CENTRAL_SLOT_COUNT; i++) {
+		if (dirty & BIT(i)) {
+			uint8_t value[PAIRED_RECORD_MAX];
+			size_t len = encode_paired(i, value);
+
+			notify(PAIRED_ATTR, value, fit_mtu(len));
+		}
+	}
+}
+
+static K_WORK_DEFINE(paired_notify_work, notify_paired);
+
+static void paired_changed(enum central_slot slot)
+{
+	atomic_or(&paired_dirty, BIT(slot));
+	k_work_submit(&paired_notify_work);
+}
+
+static void scan_result(enum central_slot slot, const bt_addr_le_t *addr, int8_t rssi,
+			const char *name)
+{
+	uint8_t value[SCAN_RESULT_MAX];
+	size_t name_len = strlen(name);
+
+	value[0] = slot;
+	value[1] = rssi;
+	put_addr(&value[2], addr);
+	memcpy(&value[2 + ADDR_LEN], name, name_len);
+	notify(PAIRING_ATTR, value, fit_mtu(2 + ADDR_LEN + name_len));
+}
+
+static void scan_ended(void)
+{
+	uint8_t value = PAIRING_SCAN_ENDED;
+
+	notify(PAIRING_ATTR, &value, sizeof(value));
+}
+
+static const struct central_listener central_listener = {
+	.paired_changed = paired_changed,
+	.scan_result = scan_result,
+	.scan_ended = scan_ended,
+};
+
+static void stop_scan(struct k_work *work)
+{
+	central_scan_stop();
+}
+
+static K_WORK_DEFINE(stop_scan_work, stop_scan);
 static void send_cp_response(struct k_work *work)
 {
 	if (!web_conn || !bt_gatt_is_subscribed(web_conn, CP_ATTR, BT_GATT_CCC_INDICATE)) {
@@ -199,11 +461,28 @@ static bool is_peripheral(struct bt_conn *conn)
 	return !bt_conn_get_info(conn, &info) && info.role == BT_CONN_ROLE_PERIPHERAL;
 }
 
+static void advertise_work_fn(struct k_work *work)
+{
+	advertise();
+}
+
+static K_WORK_DEFINE(advertise_work, advertise_work_fn);
+
 static void connected(struct bt_conn *conn, uint8_t err)
 {
-	if (!err && !web_conn && is_peripheral(conn)) {
-		web_conn = bt_conn_ref(conn);
+	if (err || !is_peripheral(conn)) {
+		return;
 	}
+	if (web_conn) {
+		struct bt_conn *old = web_conn;
+
+		web_conn = NULL;
+		bt_conn_disconnect(old, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		bt_conn_unref(old);
+	}
+	web_conn = bt_conn_ref(conn);
+	k_work_submit(&stop_scan_work);
+	k_work_submit(&advertise_work);
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -211,15 +490,13 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	if (conn == web_conn) {
 		bt_conn_unref(web_conn);
 		web_conn = NULL;
-		display_show_passkey(DISPLAY_NO_VALUE);
+		k_work_submit(&stop_scan_work);
 	}
 }
 
 static void recycled(void)
 {
-	if (!web_conn) {
-		advertise();
-	}
+	advertise();
 }
 
 BT_CONN_CB_DEFINE(proxy_conn_cb) = {
@@ -228,40 +505,9 @@ BT_CONN_CB_DEFINE(proxy_conn_cb) = {
 	.recycled = recycled,
 };
 
-static void passkey_display(struct bt_conn *conn, unsigned int passkey)
-{
-	display_show_passkey(passkey);
-}
-
-static void auth_cancel(struct bt_conn *conn)
-{
-	display_show_passkey(DISPLAY_NO_VALUE);
-}
-
-static void pairing_complete(struct bt_conn *conn, bool bonded)
-{
-	display_show_passkey(DISPLAY_NO_VALUE);
-}
-
-static void pairing_failed(struct bt_conn *conn, enum bt_security_err reason)
-{
-	display_show_passkey(DISPLAY_NO_VALUE);
-}
-
-static struct bt_conn_auth_cb auth_cb = {
-	.passkey_display = passkey_display,
-	.cancel = auth_cancel,
-};
-
-static struct bt_conn_auth_info_cb auth_info_cb = {
-	.pairing_complete = pairing_complete,
-	.pairing_failed = pairing_failed,
-};
-
 int proxy_init(void)
 {
-	bt_conn_auth_cb_register(&auth_cb);
-	bt_conn_auth_info_cb_register(&auth_info_cb);
+	central_set_listener(&central_listener);
 	advertise();
 	return 0;
 }
