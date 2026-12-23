@@ -3,6 +3,7 @@
 #include <zephyr/settings/settings.h>
 
 #include "ant_hr.h"
+#include "central.h"
 #include "ble_hr.h"
 #include "config_service.h"
 #include "display.h"
@@ -34,6 +35,7 @@ int main(void)
 	zwift_init();
 	config_service_init();
 	proxy_init();
+	central_init();
 
 	return 0;
 }

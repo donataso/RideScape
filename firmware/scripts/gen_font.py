@@ -10,7 +10,7 @@ HEART = "\x03"
 FONTS = [
     ("font_large", 34, "0123456789-"),
     ("font_medium", 23, "0123456789:-"),
-    ("font_small", 11, "BEIKMPRTWZ" + HEART),
+    ("font_small", 11, "BEIKMNPRTWZ" + HEART),
 ]
 
 

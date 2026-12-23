@@ -31,6 +31,8 @@ LOG_MODULE_REGISTER(display, LOG_LEVEL_INF);
 #define COLOR_ON 0x0400
 
 #define DIRTY_TOOLBAR BIT(DISPLAY_METRIC_COUNT)
+#define DIRTY_METRICS BIT_MASK(DISPLAY_METRIC_COUNT)
+#define PASSKEY_DIGITS 6
 
 static const struct device *const display_dev = DEVICE_DT_GET(DISPLAY_NODE);
 
@@ -55,6 +57,7 @@ static int32_t metric_values[DISPLAY_METRIC_COUNT] = {
 	[0 ... DISPLAY_METRIC_COUNT - 1] = DISPLAY_NO_VALUE,
 };
 static bool link_connected[DISPLAY_LINK_COUNT];
+static int32_t passkey = DISPLAY_NO_VALUE;
 static atomic_t dirty;
 static bool ready;
 
@@ -194,12 +197,39 @@ static void draw_toolbar(void)
 	canvas_flush(0, 0);
 }
 
+static void draw_passkey(void)
+{
+	char text[TEXT_MAX];
+
+	append_uint(text, passkey, PASSKEY_DIGITS);
+	int x = (SCREEN_W - text_width(text, &font_large)) / 2;
+
+	for (int row = 0; row < 2; row++) {
+		for (int col = 0; col < 2; col++) {
+			canvas_begin(CELL_W, CELL_H, COLOR_BG);
+			if (row == 0) {
+				draw_text(3 - col * CELL_W, 2, "PIN", &font_small, COLOR_LABEL);
+				draw_text(x - col * CELL_W,
+					  LABEL_H + (CELL_H - LABEL_H - font_large.height) / 2, text,
+					  &font_large, COLOR_TEXT);
+			}
+			canvas_flush(col * CELL_W, TOOLBAR_H + row * CELL_H);
+		}
+	}
+}
+
 static void redraw(struct k_work *work)
 {
 	atomic_val_t pending = atomic_clear(&dirty);
 
 	if (pending & DIRTY_TOOLBAR) {
 		draw_toolbar();
+	}
+	if (passkey >= 0) {
+		if (pending & DIRTY_METRICS) {
+			draw_passkey();
+		}
+		return;
 	}
 	for (int m = 0; m < DISPLAY_METRIC_COUNT; m++) {
 		if (pending & BIT(m)) {
@@ -234,6 +264,14 @@ void display_set_metric(enum display_metric metric, int32_t value)
 	}
 }
 
+void display_show_passkey(int32_t value)
+{
+	if (passkey != value) {
+		passkey = value;
+		mark_dirty(DIRTY_METRICS);
+	}
+}
+
 int display_init(void)
 {
 	struct k_work_sync sync;
@@ -243,7 +281,7 @@ int display_init(void)
 		return -ENODEV;
 	}
 	ready = true;
-	mark_dirty(DIRTY_TOOLBAR | BIT_MASK(DISPLAY_METRIC_COUNT));
+	mark_dirty(DIRTY_TOOLBAR | DIRTY_METRICS);
 	k_work_flush(&redraw_work, &sync);
 	return display_blanking_off(display_dev);
 }
