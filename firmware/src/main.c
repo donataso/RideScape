@@ -3,6 +3,7 @@
 #include <zephyr/settings/settings.h>
 
 #include "ant_hr.h"
+#include "ble_hr.h"
 #include "config_service.h"
 #include "display.h"
 #include "ftms.h"
@@ -28,6 +29,7 @@ int main(void)
 
 	recording_init();
 	hr_source_init();
+	ble_hr_init();
 	ftms_init();
 	zwift_init();
 	config_service_init();
