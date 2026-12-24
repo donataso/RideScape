@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 
 #include <zephyr/device.h>
@@ -10,6 +11,7 @@
 
 #include "display.h"
 #include "font.h"
+#include "ride_timer.h"
 
 LOG_MODULE_REGISTER(display, LOG_LEVEL_INF);
 
@@ -22,15 +24,19 @@ LOG_MODULE_REGISTER(display, LOG_LEVEL_INF);
 #define LABEL_H 12
 #define ICON_PITCH 14
 #define TEXT_MAX 12
+#define RIDE_TEXT_MAX 16
 
 #define COLOR_BG 0x0000
 #define COLOR_TEXT 0xffff
 #define COLOR_LABEL 0x8410
 #define COLOR_TOOLBAR 0xc618
+#define COLOR_TOOLBAR_TEXT 0x0000
 #define COLOR_OFF 0xc000
 #define COLOR_ON 0x0400
 
 #define DIRTY_TOOLBAR BIT(DISPLAY_METRIC_COUNT)
+#define DIRTY_CHOICE BIT(DISPLAY_METRIC_COUNT + 1)
+#define CHOICE_ROW_H ((SCREEN_H - TOOLBAR_H) / RIDE_TIMER_OPTION_COUNT)
 #define DIRTY_METRICS BIT_MASK(DISPLAY_METRIC_COUNT)
 
 static const struct device *const display_dev = DEVICE_DT_GET(DISPLAY_NODE);
@@ -51,12 +57,24 @@ static const struct
     [DISPLAY_RIDE_TIME] = {"TIME", &font_medium},
 };
 
+static const char *const choice_labels[RIDE_TIMER_OPTION_COUNT] = {
+    [RIDE_TIMER_SAVE] = "SAVE",
+    [RIDE_TIMER_DISCARD] = "DISCARD",
+    [RIDE_TIMER_CANCEL] = "CANCEL",
+};
+
 static const char link_icons[DISPLAY_LINK_COUNT] = {'K', 'Z', 'Z', FONT_HEART};
 
 static int32_t metric_values[DISPLAY_METRIC_COUNT] = {
     [0 ... DISPLAY_METRIC_COUNT - 1] = DISPLAY_NO_VALUE,
 };
 static bool link_connected[DISPLAY_LINK_COUNT];
+static int16_t ride_grade;
+static int ride_gear;
+static int ride_gear_count;
+static enum display_timer timer_state;
+static bool choice_open;
+static int choice_option;
 static atomic_t dirty;
 static bool ready;
 
@@ -160,15 +178,30 @@ static void format_metric(enum display_metric metric, int32_t value, char *out)
         if (hours) {
             out = append_uint(out, hours, 1);
             *out++ = ':';
-            out = append_uint(out, minutes, 2);
-        } else {
-            out = append_uint(out, minutes, 1);
         }
+        out = append_uint(out, minutes, 2);
         *out++ = ':';
         append_uint(out, value % 60, 2);
     } else {
         append_uint(out, value, 1);
     }
+}
+
+static void format_ride(char *out)
+{
+    int tenths = (abs(ride_grade) + 5) / 10;
+
+    if (ride_grade < 0 && tenths) {
+        *out++ = '-';
+    }
+    out = append_uint(out, tenths / 10, 1);
+    *out++ = '.';
+    out = append_uint(out, tenths % 10, 1);
+    *out++ = '%';
+    *out++ = ' ';
+    out = append_uint(out, ride_gear, 1);
+    *out++ = '/';
+    append_uint(out, ride_gear_count, 1);
 }
 
 static void draw_metric(enum display_metric metric)
@@ -179,6 +212,13 @@ static void draw_metric(enum display_metric metric)
     format_metric(metric, metric_values[metric], text);
     canvas_begin(CELL_W, CELL_H, COLOR_BG);
     draw_text(3, 2, metric_layout[metric].label, &font_small, COLOR_LABEL);
+    if (metric == DISPLAY_RIDE_TIME && timer_state != DISPLAY_TIMER_IDLE) {
+        bool running = timer_state == DISPLAY_TIMER_RUNNING;
+        char icon[] = {running ? FONT_PLAY : FONT_STOP, '\0'};
+
+        draw_text(6 + text_width(metric_layout[metric].label, &font_small), 2, icon, &font_small,
+                  running ? COLOR_ON : COLOR_OFF);
+    }
     draw_text((CELL_W - text_width(text, font)) / 2,
               LABEL_H + (CELL_H - LABEL_H - font->height) / 2, text, font, COLOR_TEXT);
     canvas_flush((metric % 2) * CELL_W, TOOLBAR_H + (metric / 2) * CELL_H);
@@ -193,7 +233,28 @@ static void draw_toolbar(void)
         draw_text(4 + i * ICON_PITCH, (TOOLBAR_H - font_small.height) / 2, icon, &font_small,
                   link_connected[i] ? COLOR_ON : COLOR_OFF);
     }
+    if (ride_gear_count) {
+        char text[RIDE_TEXT_MAX];
+
+        format_ride(text);
+        draw_text(SCREEN_W - 3 - text_width(text, &font_small),
+                  (TOOLBAR_H - font_small.height) / 2, text, &font_small, COLOR_TOOLBAR_TEXT);
+    }
     canvas_flush(0, 0);
+}
+
+static void draw_choice_row(int option)
+{
+    const char *label = choice_labels[option];
+    bool selected = option == choice_option;
+    int x = (SCREEN_W - text_width(label, &font_medium)) / 2;
+
+    for (int half = 0; half < 2; half++) {
+        canvas_begin(CELL_W, CHOICE_ROW_H, selected ? COLOR_TEXT : COLOR_BG);
+        draw_text(x - half * CELL_W, (CHOICE_ROW_H - font_medium.height) / 2, label,
+                  &font_medium, selected ? COLOR_BG : COLOR_TEXT);
+        canvas_flush(half * CELL_W, TOOLBAR_H + option * CHOICE_ROW_H);
+    }
 }
 
 static void redraw(struct k_work *work)
@@ -202,6 +263,14 @@ static void redraw(struct k_work *work)
 
     if (pending & DIRTY_TOOLBAR) {
         draw_toolbar();
+    }
+    if (choice_open) {
+        if (pending & DIRTY_CHOICE) {
+            for (int option = 0; option < RIDE_TIMER_OPTION_COUNT; option++) {
+                draw_choice_row(option);
+            }
+        }
+        return;
     }
     for (int m = 0; m < DISPLAY_METRIC_COUNT; m++) {
         if (pending & BIT(m)) {
@@ -233,6 +302,33 @@ void display_set_metric(enum display_metric metric, int32_t value)
     if (metric < DISPLAY_METRIC_COUNT && metric_values[metric] != value) {
         metric_values[metric] = value;
         mark_dirty(BIT(metric));
+    }
+}
+
+void display_set_ride(int16_t grade, int gear, int gear_count)
+{
+    if (ride_grade != grade || ride_gear != gear || ride_gear_count != gear_count) {
+        ride_grade = grade;
+        ride_gear = gear;
+        ride_gear_count = gear_count;
+        mark_dirty(DIRTY_TOOLBAR);
+    }
+}
+
+void display_set_timer(enum display_timer timer)
+{
+    if (timer_state != timer) {
+        timer_state = timer;
+        mark_dirty(BIT(DISPLAY_RIDE_TIME));
+    }
+}
+
+void display_set_choice(bool open, int option)
+{
+    if (choice_open != open || (open && choice_option != option)) {
+        choice_open = open;
+        choice_option = option;
+        mark_dirty(open ? DIRTY_CHOICE : DIRTY_METRICS);
     }
 }
 

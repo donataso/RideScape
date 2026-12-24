@@ -187,6 +187,10 @@ const SHIFTS: Partial<Record<ButtonEvent['button'], [ShiftSide, number]>> = {
   shiftDownRight: ['right', -1],
 };
 
+/** A longer press is the device's save or discard choice. */
+const ON_OFF_LONG_PRESS_MS = 1600;
+const ON_OFF_BUTTONS: readonly ButtonEvent['button'][] = ['onOffLeft', 'onOffRight'];
+
 const NO_DEVICE: DeviceView = { status: 'disconnected', name: '', known: false, sim: false };
 
 const setupTypeOf = (id?: string) => SETUP_TYPES.find((t) => t.id === id) ?? SETUP_TYPES[0];
@@ -278,6 +282,7 @@ export class AppStore {
 
   state: AppState;
   #brakesByController: Brakes[] = [];
+  #onOffDownMs?: number;
   #shiftingModel?: ShiftingModel;
   #routeKey = '';
   #exploreCourse?: ExploreCourse;
@@ -890,6 +895,9 @@ return false;
   }
 
   #onButton(e: ButtonEvent): void {
+    if (ON_OFF_BUTTONS.includes(e.button)) {
+      this.#onOnOff(e.pressed);
+    }
     if (!e.pressed) {
 return;
 }
@@ -908,6 +916,19 @@ patch.grade = Math.max(GRADE_MIN, this.state.grade - 1);
     if (shift) {
 this.shifter.shift(...shift);
 }
+  }
+
+  #onOnOff(pressed: boolean): void {
+    if (pressed) {
+      this.#onOffDownMs = Date.now();
+      return;
+    }
+    const downMs = this.#onOffDownMs;
+    this.#onOffDownMs = undefined;
+    const canStart = this.state.activity.state !== 'idle' || this.state.roles.trainer.status === 'connected';
+    if (downMs !== undefined && Date.now() - downMs < ON_OFF_LONG_PRESS_MS && canStart) {
+      this.activity.toggle();
+    }
   }
 
   #setBrakes(i: number, b: Brakes): void {

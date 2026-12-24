@@ -3,6 +3,8 @@
 #include <stdint.h>
 
 #define FONT_HEART '\x03'
+#define FONT_PLAY '\x10'
+#define FONT_STOP '\x11'
 
 struct glyph
 {

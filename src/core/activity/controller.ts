@@ -43,6 +43,18 @@ export class ActivityController {
     this.#update(true);
   }
 
+  /** Start, pause or resume, as the on/off button of a controller does. */
+  toggle(): void {
+    const { state } = this.recorder;
+    if (state === 'idle') {
+      this.start();
+    } else if (state === 'recording') {
+      this.pause();
+    } else if (state === 'paused') {
+      this.resume();
+    }
+  }
+
   /** Call on each trainer update. */
   track(): void {
     if (this.recorder.state === 'recording') {

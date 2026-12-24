@@ -6,21 +6,44 @@ from PIL import Image, ImageDraw, ImageFont
 TEXT_FONT = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
 SYMBOL_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 HEART = "\x03"
+PLAY = "\x10"
+STOP = "\x11"
+SYMBOLS = {HEART: "\u2665", PLAY: "\u25b6", STOP: "\u25a0"}
 
 FONTS = [
     ("font_large", 34, "0123456789-"),
-    ("font_medium", 23, "0123456789:-"),
-    ("font_small", 11, "BEIKMPRTWZ" + HEART),
+    ("font_medium", 23, "0123456789:-ACDEILNRSV"),
+    ("font_small", 11, "BEIKMPRTWZ0123456789-.%/ " + HEART + PLAY + STOP),
 ]
 
 
+def cap_box(font):
+    _, top, _, bottom = font.getbbox("E", anchor="ls")
+    return top, bottom
+
+
+def render_symbol(char, size, cap_top, cap_bottom):
+    for symbol_size in range(size, 1, -1):
+        font = ImageFont.truetype(SYMBOL_FONT, symbol_size)
+        left, top, right, bottom = font.getbbox(SYMBOLS[char], anchor="ls")
+        if bottom - top <= cap_bottom - cap_top:
+            break
+    img = Image.new("L", (round(font.getlength(SYMBOLS[char])), bottom - top))
+    ImageDraw.Draw(img).text((0, -top), SYMBOLS[char], font=font, fill=255, anchor="ls")
+    return img, (cap_top + cap_bottom - img.height) // 2
+
+
 def render(char, size):
-    path, glyph = (SYMBOL_FONT, "\u2665") if char == HEART else (TEXT_FONT, char)
-    font = ImageFont.truetype(path, size)
-    advance = round(font.getlength(glyph))
-    ascent, descent = font.getmetrics()
-    img = Image.new("L", (advance, ascent + descent))
-    ImageDraw.Draw(img).text((0, 0), glyph, font=font, fill=255)
+    text_font = ImageFont.truetype(TEXT_FONT, size)
+    ascent, descent = text_font.getmetrics()
+    img = Image.new("L", (round(text_font.getlength(char if char not in SYMBOLS else "E")), ascent + descent))
+    if char in SYMBOLS:
+        cap_top, cap_bottom = cap_box(text_font)
+        symbol, y = render_symbol(char, size, cap_top, cap_bottom)
+        img = Image.new("L", (symbol.width, ascent + descent))
+        img.paste(symbol, (0, ascent + y))
+    else:
+        ImageDraw.Draw(img).text((0, ascent), char, font=text_font, fill=255, anchor="ls")
     return img
 
 

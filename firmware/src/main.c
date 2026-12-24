@@ -10,6 +10,7 @@
 #include "hr_source.h"
 #include "proxy.h"
 #include "recording.h"
+#include "ride.h"
 #include "zwift.h"
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
@@ -31,6 +32,7 @@ int main(void)
     hr_source_init();
     ble_hr_init();
     ftms_init();
+    ride_init();
     zwift_init();
     proxy_init();
     central_init();

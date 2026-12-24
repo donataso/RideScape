@@ -14,6 +14,7 @@
 #include "display.h"
 #include "ftms.h"
 #include "proxy.h"
+#include "ride.h"
 
 LOG_MODULE_REGISTER(proxy, LOG_LEVEL_INF);
 
@@ -103,12 +104,14 @@ static ssize_t write_cp(struct bt_conn *conn, const struct bt_gatt_attr *attr, c
             return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
         }
         ftms_set_simulation(bytes);
+        ride_web_simulation(bytes);
         break;
     case FTMS_OP_SET_WHEEL_CIRCUMFERENCE:
         if (len != FTMS_WHEEL_CIRCUMFERENCE_LEN) {
             return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
         }
         ftms_set_wheel_circumference(bytes);
+        ride_web_wheel(bytes);
         break;
     default:
         result = FTMS_RESULT_NOT_SUPPORTED;
@@ -483,6 +486,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
         bt_conn_unref(old);
     }
     web_conn = bt_conn_ref(conn);
+    ride_set_web(true);
     k_work_submit(&stop_scan_work);
     k_work_submit(&advertise_work);
 }
@@ -492,6 +496,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
     if (conn == web_conn) {
         bt_conn_unref(web_conn);
         web_conn = NULL;
+        ride_set_web(false);
         k_work_submit(&stop_scan_work);
     }
 }
