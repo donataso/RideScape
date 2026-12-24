@@ -3,7 +3,8 @@
 
 #include "display.h"
 #include "recording.h"
-#include "ride_timer.h"
+#include "ride_recorder.h"
+#include "rides.h"
 
 LOG_MODULE_REGISTER(recording, LOG_LEVEL_INF);
 
@@ -12,8 +13,18 @@ LOG_MODULE_REGISTER(recording, LOG_LEVEL_INF);
 
 static K_MUTEX_DEFINE(lock);
 static struct ride_timer timer;
+static struct ride_recorder recorder;
+static struct ride_sample sample = {
+    .values = {RIDE_NO_VALUE, RIDE_NO_VALUE, RIDE_NO_VALUE, RIDE_NO_VALUE, 0},
+};
 
-static void show(int64_t now_ms)
+static const struct ride_sink sink = {
+    .begin = rides_begin,
+    .data = rides_data,
+    .end = rides_end,
+};
+
+static void update(int64_t now_ms)
 {
     static const enum display_timer timer_states[] = {
         [RIDE_TIMER_IDLE] = DISPLAY_TIMER_IDLE,
@@ -21,6 +32,7 @@ static void show(int64_t now_ms)
         [RIDE_TIMER_STOPPED] = DISPLAY_TIMER_STOPPED,
     };
 
+    ride_recorder_update(&recorder, &timer, now_ms, &sample);
     display_set_metric(DISPLAY_RIDE_TIME,
                        (int32_t)(ride_timer_elapsed_ms(&timer, now_ms) / MS_PER_S));
     display_set_timer(timer_states[timer.state]);
@@ -36,7 +48,7 @@ static void tick(struct k_work *work)
     int64_t now_ms = k_uptime_get();
 
     ride_timer_tick(&timer, now_ms);
-    show(now_ms);
+    update(now_ms);
     k_mutex_unlock(&lock);
     k_work_schedule(&tick_work, TICK);
 }
@@ -47,17 +59,55 @@ void recording_keypad(int side, uint32_t buttons)
     int64_t now_ms = k_uptime_get();
 
     ride_timer_keypad(&timer, now_ms, side, buttons);
-    show(now_ms);
+    update(now_ms);
     k_mutex_unlock(&lock);
 }
 
-void recording_cadence(bool pedaling)
+static void set_pedaling(bool pedaling)
 {
-    k_mutex_lock(&lock, K_FOREVER);
     int64_t now_ms = k_uptime_get();
 
     ride_timer_cadence(&timer, now_ms, pedaling);
-    show(now_ms);
+    update(now_ms);
+}
+
+void recording_bike(const struct bike_data *data)
+{
+    k_mutex_lock(&lock, K_FOREVER);
+    if (data->has_speed) {
+        sample.values[RIDE_SPEED] = data->speed;
+    }
+    if (data->has_power) {
+        sample.values[RIDE_POWER] = data->power_w;
+    }
+    if (data->has_cadence) {
+        sample.values[RIDE_CADENCE] = data->cadence_rpm;
+        set_pedaling(data->cadence_rpm > 0);
+    }
+    k_mutex_unlock(&lock);
+}
+
+void recording_no_bike(void)
+{
+    k_mutex_lock(&lock, K_FOREVER);
+    sample.values[RIDE_SPEED] = RIDE_NO_VALUE;
+    sample.values[RIDE_POWER] = RIDE_NO_VALUE;
+    sample.values[RIDE_CADENCE] = RIDE_NO_VALUE;
+    set_pedaling(false);
+    k_mutex_unlock(&lock);
+}
+
+void recording_heart_rate(uint8_t bpm)
+{
+    k_mutex_lock(&lock, K_FOREVER);
+    sample.values[RIDE_HEART_RATE] = bpm ? bpm : RIDE_NO_VALUE;
+    k_mutex_unlock(&lock);
+}
+
+void recording_grade(int16_t grade)
+{
+    k_mutex_lock(&lock, K_FOREVER);
+    sample.values[RIDE_GRADE] = grade;
     k_mutex_unlock(&lock);
 }
 
@@ -73,6 +123,7 @@ bool recording_choosing(void)
 int recording_init(void)
 {
     ride_timer_init(&timer);
+    ride_recorder_init(&recorder, &sink);
     k_work_schedule(&tick_work, K_NO_WAIT);
     return 0;
 }

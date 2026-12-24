@@ -58,11 +58,11 @@ static void show_bike_data(const uint8_t *data, uint16_t len)
     bike_data_parse(data, len, &parsed);
     if (parsed.has_cadence) {
         display_set_metric(DISPLAY_CADENCE, parsed.cadence_rpm);
-        recording_cadence(parsed.cadence_rpm > 0);
     }
     if (parsed.has_power) {
         display_set_metric(DISPLAY_POWER, parsed.power_w);
     }
+    recording_bike(&parsed);
 }
 
 static uint8_t bike_data_notify(struct bt_conn *c, struct bt_gatt_subscribe_params *params,
@@ -254,7 +254,7 @@ static void disconnected(void)
     proxy_set_link(DISPLAY_LINK_TRAINER, false);
     display_set_metric(DISPLAY_POWER, DISPLAY_NO_VALUE);
     display_set_metric(DISPLAY_CADENCE, DISPLAY_NO_VALUE);
-    recording_cadence(false);
+    recording_no_bike();
 }
 
 static const struct central_client client = {

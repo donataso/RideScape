@@ -14,6 +14,7 @@ static bool web_connected;
 static void show(void)
 {
     display_set_ride(control.grade, control.gear + 1, GEARBOX_COUNT);
+    recording_grade(control.grade);
 }
 
 static void send(unsigned int changes)

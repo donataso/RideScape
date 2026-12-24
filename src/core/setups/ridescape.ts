@@ -11,6 +11,7 @@ import { Signal } from '../signal';
 import { SimHub } from '../sim/hub';
 import { DeviceSlot, type Connectable } from '../slot';
 import { BUTTON_BITS, KeypadEvents, type Keypad, type RideSide } from '../zwift-ride';
+import { RideScapeRides } from './ridescape-rides';
 
 const proxyUuid = (n: number) => `8560000${n}-594e-4c38-812c-69ca458fbf03`;
 export const PROXY_SERVICE = proxyUuid(1);
@@ -19,6 +20,7 @@ export const KEYPAD_CHAR = proxyUuid(3);
 export const SETTINGS_CHAR = proxyUuid(4);
 export const PAIRED_CHAR = proxyUuid(5);
 export const PAIRING_CHAR = proxyUuid(6);
+export const RIDES_CHAR = proxyUuid(7);
 
 export const LINK_BITS = { trainer: 0x01, hrm: 0x02, left: 0x04, right: 0x08 } as const;
 export type Link = keyof typeof LINK_BITS;
@@ -158,11 +160,12 @@ export const encodeForget = (slot: Link) => Uint8Array.of(PAIRING_OP.forget, slo
 
 const noPaired = (): Record<Link, PairedDevice> => ({ trainer: { slot: 'trainer' }, hrm: { slot: 'hrm' }, left: { slot: 'left' }, right: { slot: 'right' } });
 
-/** Settings and pairing of the RideScape device. */
+/** Settings, pairing and stored rides of the RideScape device. */
 export class RideScapeConfig {
   readonly changed = new Signal<void>();
   readonly scanResult = new Signal<ScanResult>();
   readonly scanEnded = new Signal<void>();
+  readonly rides = new RideScapeRides();
   #settings?: DeviceSettings;
   #paired = noPaired();
   #settingsChar?: BluetoothRemoteGATTCharacteristic;
@@ -199,12 +202,14 @@ export class RideScapeConfig {
       }
     };
     await pairing.startNotifications();
+    await this.rides.attach(await service.getCharacteristic(RIDES_CHAR));
 
     this.#settingsChar = settings;
     this.#pairingChar = pairing;
   }
 
   detach(): void {
+    this.rides.detach();
     this.#settingsChar = undefined;
     this.#pairingChar = undefined;
     this.#settings = undefined;

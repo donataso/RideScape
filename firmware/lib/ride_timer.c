@@ -75,6 +75,7 @@ static void choose(struct ride_timer *timer, int64_t now_ms, uint32_t pressed)
         close_choice(timer, now_ms);
     } else if (pressed & ZWIFT_BUTTON_RIGHT) {
         if (timer->option != RIDE_TIMER_CANCEL) {
+            timer->saved = timer->option == RIDE_TIMER_SAVE;
             reset(timer);
         }
         close_choice(timer, now_ms);

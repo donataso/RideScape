@@ -1,5 +1,20 @@
 #include <zephyr/dt-bindings/mipi_dbi/mipi_dbi.h>
 
+/delete-node/ &storage_partition;
+
+&code_partition {
+	reg = <0x26000 0x80000>;
+};
+
+&flash0 {
+	partitions {
+		storage_partition: partition@a6000 {
+			label = "Storage";
+			reg = <0xa6000 0x4e000>;
+		};
+	};
+};
+
 / {
 	chosen {
 		zephyr,display = &st7735s;

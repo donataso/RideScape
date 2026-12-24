@@ -9,6 +9,8 @@ ZTEST(bike_data, test_speed_cadence_power)
     struct bike_data data;
 
     bike_data_parse(msg, sizeof(msg), &data);
+    zassert_true(data.has_speed);
+    zassert_equal(data.speed, 10000);
     zassert_true(data.has_cadence);
     zassert_equal(data.cadence_rpm, 90);
     zassert_true(data.has_power);
@@ -22,6 +24,7 @@ ZTEST(bike_data, test_skips_fields_before_power)
     struct bike_data data;
 
     bike_data_parse(msg, sizeof(msg), &data);
+    zassert_false(data.has_speed);
     zassert_false(data.has_cadence);
     zassert_true(data.has_power);
     zassert_equal(data.power_w, 100);

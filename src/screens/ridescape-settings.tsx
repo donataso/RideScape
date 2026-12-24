@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ANT_ANY_STRAP, type DeviceSettings, type Link, type PairedDevice, type RideScapeConfig, type ScanResult } from '@/core/setups/ridescape';
+import { RidesCard } from '@/screens/ridescape-rides';
 
 const SLOTS: Record<Link, { label: string; icon: LucideIcon }> = {
   trainer: { label: 'Trainer', icon: Activity },
@@ -64,6 +65,8 @@ export function RideScapeSettings({ config, connected }: { config: RideScapeConf
           ))}
         </CardContent>
       </Card>
+
+      <RidesCard rides={config.rides} />
 
       <ScanDialog config={config} slot={scanSlot} onClose={() => setScanSlot(undefined)} />
     </div>

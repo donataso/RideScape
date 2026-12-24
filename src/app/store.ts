@@ -36,6 +36,7 @@ import { SimSession } from '@/core/sim/session';
 import { SimTrainer } from '@/core/sim/trainer';
 import { deviceIdsOf, type LegacyDeviceIds, type Setup, type SetupType, type SimDevices, type SlotView } from '@/core/setup';
 import { SETUP_TYPES } from '@/core/setups';
+import { rideActivity, type RideRecording } from '@/core/setups/ridescape-rides';
 import type { Connectable } from '@/core/slot';
 import { Terrain } from '@/core/terrain';
 import { ScreenWakeLock } from '@/core/wake-lock';
@@ -778,6 +779,14 @@ return false;
       }
     });
     this.#set({ saving: false });
+  }
+
+  /** Adds a ride recorded on the device to the history. */
+  async importRide(recording: RideRecording, startMs: number): Promise<void> {
+    const { startAltitudeM, hrZones } = this.state;
+    await this.history.add(rideActivity(recording, startMs, { startAltitudeM, hrZones }));
+    await this.#refreshPodiums();
+    this.#set({ historyVersion: this.state.historyVersion + 1 });
   }
 
   clearSavedActivity(): void {

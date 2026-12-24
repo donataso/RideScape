@@ -6,6 +6,9 @@
 
 struct bike_data
 {
+    bool has_speed;
+    /* 0.01 km/h */
+    uint16_t speed;
     bool has_cadence;
     uint16_t cadence_rpm;
     bool has_power;

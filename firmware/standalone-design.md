@@ -43,13 +43,16 @@ One HR source hides ANT+ and BLE. Both stay connected.
 
 ## Recording
 - Ride header: start as an uptime value.
-- Samples: power, cadence, HR and trainer speed at 1 s, delta-compressed. Grade only when it changes.
-- The web app downloads the ride and builds the FIT file with `src/core/activity/fit.ts`.
+- Samples: power, cadence, HR and trainer speed at 1 s, delta-compressed. Grade only when it changes. Format: `lib/ride_codec.h`, decoder in `src/core/setups/ridescape-rides.ts`.
+- No samples while the timer is stopped, only the length of the pause. An auto-pause drops the idle samples before it.
+- Data goes to flash at an interval (`FLUSH_MS`), so a power loss keeps the ride up to there.
+- When storage is full, downloaded rides are deleted first, then the oldest.
+- The device also records while the web app is connected. Duplicates are not merged.
+- The web app downloads the ride into Activities, which builds the FIT file. The ride stays on the device, marked as downloaded.
 - Start time = web app clock − device uptime + ride start uptime. After a power cycle, the user enters the start date and time in the web app.
 
 ## Web app link
-- `PROXY_SERVICE`: settings, scan, pairing.
-- MCUmgr over BLE: file upload and download.
+- `PROXY_SERVICE`: settings, scan, pairing, stored rides.
 
 ## Proxy protocol
 In proxy mode the web app connects only to the device. UUIDs and bit values are defined in `src/core/setups/ridescape.ts`.
@@ -68,7 +71,10 @@ In proxy mode the web app connects only to the device. UUIDs and bit values are 
   - `SETTINGS_CHAR` (read, write, notify): flags (`SETTINGS_AUTOCONNECT`), ANT+ HR device number (uint16 LE, `ANT_ANY_STRAP` = any), ANT+ HR device number in use (uint16 LE, 0 = none; ignored on write).
   - `PAIRED_CHAR` (read, notify): records of slot, address (all zero = none), name length, name. A read gives all slots; a notification gives the changed slot.
   - `PAIRING_CHAR` (write, notify): commands `PAIRING_OP` scan (slot), stop, select (slot, address), forget (slot). Select and forget disconnect the slot's current device. Notifications: scan result (slot, RSSI int8, address, name) for devices of the slot's type, repeated with a live RSSI; `scanEnded` when the scan stops (timeout, stop, select or web disconnect).
+  - `RIDES_CHAR` (write, notify): commands `RIDES_OP` list, read (id), delete (id), set downloaded (id); id is uint32 LE. Each reply starts with its op, and `done` (op, `RIDES_STATUS`) ends it. The ride being recorded is not listed.
+    - list record: id, flags (downloaded, start known), age in s, duration in s, size in bytes (all uint32 LE, flags 1 byte).
+    - read: the file in pieces, in order.
 
 ## Open questions
 - BLE OTA: no MCUboot, so OTA must use the bootloader's BLE DFU (legacy Nordic DFU) from the web app.
-- Flash layout: the board's default storage partition is small, and a BLE DFU uses the free app area for the new image.
+- A BLE DFU may write the new image over the storage partition (not checked in the bootloader).

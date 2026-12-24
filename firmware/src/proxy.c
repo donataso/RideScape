@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <string.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
@@ -15,6 +16,7 @@
 #include "ftms.h"
 #include "proxy.h"
 #include "ride.h"
+#include "rides.h"
 
 LOG_MODULE_REGISTER(proxy, LOG_LEVEL_INF);
 
@@ -29,6 +31,7 @@ LOG_MODULE_REGISTER(proxy, LOG_LEVEL_INF);
 #define PAIRED_RECORD_MAX (1 + ADDR_LEN + 1 + CENTRAL_NAME_MAX)
 #define SCAN_RESULT_MAX (2 + ADDR_LEN + CENTRAL_NAME_MAX)
 #define PAIRING_CMD_MAX (2 + ADDR_LEN)
+#define RIDES_CMD_LEN 5
 
 enum pairing_op
 {
@@ -50,6 +53,8 @@ static const struct bt_uuid_128 keypad_char = BT_UUID_INIT_128(PROXY_UUID(3));
 static const struct bt_uuid_128 settings_char = BT_UUID_INIT_128(PROXY_UUID(4));
 static const struct bt_uuid_128 paired_char = BT_UUID_INIT_128(PROXY_UUID(5));
 static const struct bt_uuid_128 pairing_char = BT_UUID_INIT_128(PROXY_UUID(6));
+
+static const struct bt_uuid_128 rides_char = BT_UUID_INIT_128(PROXY_UUID(7));
 
 static const uint8_t link_bits[DISPLAY_LINK_COUNT] = {
     [DISPLAY_LINK_TRAINER] = 0x01,
@@ -296,6 +301,23 @@ static ssize_t write_pairing(struct bt_conn *conn, const struct bt_gatt_attr *at
     return len;
 }
 
+static ssize_t write_rides(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+                           const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+    const uint8_t *bytes = buf;
+
+    if (offset || !len || len != (bytes[0] == RIDES_LIST ? 1 : RIDES_CMD_LEN)) {
+        return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+    }
+    if (bytes[0] < RIDES_LIST || bytes[0] > RIDES_SET_DOWNLOADED) {
+        return BT_GATT_ERR(BT_ATT_ERR_NOT_SUPPORTED);
+    }
+    if (rides_command(bytes[0], len > 1 ? sys_get_le32(&bytes[1]) : 0)) {
+        return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+    }
+    return len;
+}
+
 BT_GATT_SERVICE_DEFINE(proxy_svc,
                        BT_GATT_PRIMARY_SERVICE(&proxy_service),
                        BT_GATT_CHARACTERISTIC(&status_char.uuid, BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
@@ -314,6 +336,9 @@ BT_GATT_SERVICE_DEFINE(proxy_svc,
                        BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
                        BT_GATT_CHARACTERISTIC(&pairing_char.uuid, BT_GATT_CHRC_WRITE | BT_GATT_CHRC_NOTIFY,
                                               BT_GATT_PERM_WRITE, NULL, write_pairing, NULL),
+                       BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+                       BT_GATT_CHARACTERISTIC(&rides_char.uuid, BT_GATT_CHRC_WRITE | BT_GATT_CHRC_NOTIFY,
+                                              BT_GATT_PERM_WRITE, NULL, write_rides, NULL),
                        BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE), );
 
 #define STATUS_ATTR (&proxy_svc.attrs[2])
@@ -321,6 +346,7 @@ BT_GATT_SERVICE_DEFINE(proxy_svc,
 #define SETTINGS_ATTR (&proxy_svc.attrs[8])
 #define PAIRED_ATTR (&proxy_svc.attrs[11])
 #define PAIRING_ATTR (&proxy_svc.attrs[14])
+#define RIDES_ATTR (&proxy_svc.attrs[17])
 
 static void notify(const struct bt_gatt_attr *attr, const void *data, uint16_t len)
 {
@@ -332,6 +358,26 @@ static void notify(const struct bt_gatt_attr *attr, const void *data, uint16_t l
 static uint16_t fit_mtu(uint16_t len)
 {
     return web_conn ? MIN(len, bt_gatt_get_mtu(web_conn) - 3) : len;
+}
+
+uint16_t proxy_rides_payload(void)
+{
+    return fit_mtu(PROXY_RIDES_MAX);
+}
+
+int proxy_rides_notify(const uint8_t *data, uint16_t len)
+{
+    struct bt_conn *conn = web_conn ? bt_conn_ref(web_conn) : NULL;
+
+    if (!conn) {
+        return -ENOTCONN;
+    }
+    int err = bt_gatt_is_subscribed(conn, RIDES_ATTR, BT_GATT_CCC_NOTIFY)
+                  ? bt_gatt_notify(conn, RIDES_ATTR, data, len)
+                  : -ENOTCONN;
+
+    bt_conn_unref(conn);
+    return err;
 }
 
 static void notify_settings(struct k_work *work)

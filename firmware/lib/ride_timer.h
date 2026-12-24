@@ -36,6 +36,8 @@ struct ride_timer
     int64_t on_off_down_ms;
     bool choosing;
     enum ride_timer_option option;
+    /* Whether the last ride was saved, not discarded. */
+    bool saved;
     uint32_t buttons[RIDE_TIMER_SIDES];
 };
 

@@ -27,7 +27,10 @@ void bike_data_parse(const uint8_t *data, size_t len, struct bike_data *out)
         if (offset + field_len[bit] > len) {
             return;
         }
-        if (bit == FLAG_CADENCE) {
+        if (bit == FLAG_MORE_DATA) {
+            out->has_speed = true;
+            out->speed = sys_get_le16(&data[offset]);
+        } else if (bit == FLAG_CADENCE) {
             out->has_cadence = true;
             out->cadence_rpm = sys_get_le16(&data[offset]) / 2;
         } else if (bit == FLAG_POWER) {
