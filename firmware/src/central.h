@@ -17,6 +17,7 @@ struct central_client
 /* scan_* are called from the system work queue. */
 struct central_listener
 {
+    void (*connecting)(enum central_slot slot, bool active);
     void (*paired_changed)(enum central_slot slot);
     void (*scan_result)(enum central_slot slot, const bt_addr_le_t *addr, int8_t rssi,
                         const char *name);

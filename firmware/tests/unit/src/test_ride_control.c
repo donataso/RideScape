@@ -55,12 +55,14 @@ ZTEST(ride_control, test_grade_limits)
 ZTEST(ride_control, test_shift_buttons)
 {
     zassert_equal(press(0, ZWIFT_BUTTON_SHIFT_UP_LEFT), RIDE_CHANGE_GEAR);
+    zassert_equal(control.gear, GEARBOX_START + 1);
     press(1, ZWIFT_BUTTON_SHIFT_UP_RIGHT);
-    zassert_equal(control.gear, GEARBOX_START + 2);
+    zassert_equal(control.gear, GEARBOX_START + 3);
     press(0, ZWIFT_BUTTON_SHIFT_DOWN_LEFT);
+    zassert_equal(control.gear, GEARBOX_START + 2);
     press(1, ZWIFT_BUTTON_SHIFT_DOWN_RIGHT);
     press(1, ZWIFT_BUTTON_SHIFT_DOWN_RIGHT);
-    zassert_equal(control.gear, GEARBOX_START - 1);
+    zassert_equal(control.gear, GEARBOX_START - 2);
 }
 
 ZTEST(ride_control, test_gear_limits)

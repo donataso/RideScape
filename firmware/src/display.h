@@ -32,6 +32,8 @@ enum display_timer
 
 int display_init(void);
 void display_set_link(enum display_link link, bool connected);
+/* Blinks the icon until the link is connected. */
+void display_set_connecting(enum display_link link, bool connecting);
 /* Ride time in seconds. DISPLAY_NO_VALUE shows "--". */
 void display_set_metric(enum display_metric metric, int32_t value);
 /* Grade in 0.01 %. Gear counts from 1. */

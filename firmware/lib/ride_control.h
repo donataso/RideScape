@@ -8,6 +8,8 @@
 #define RIDE_GRADE_MIN (-1000)
 #define RIDE_GRADE_MAX 2000
 #define RIDE_GRADE_STEP 100
+#define RIDE_SHIFT_STEP_LEFT 1
+#define RIDE_SHIFT_STEP_RIGHT 2
 #define RIDE_SIDES 2
 
 enum ride_change

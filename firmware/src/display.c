@@ -23,6 +23,7 @@ LOG_MODULE_REGISTER(display, LOG_LEVEL_INF);
 #define CELL_H ((SCREEN_H - TOOLBAR_H) / 2)
 #define LABEL_H 12
 #define ICON_PITCH 14
+#define BLINK_PERIOD K_MSEC(300)
 #define TEXT_MAX 12
 #define RIDE_TEXT_MAX 16
 
@@ -69,6 +70,8 @@ static int32_t metric_values[DISPLAY_METRIC_COUNT] = {
     [0 ... DISPLAY_METRIC_COUNT - 1] = DISPLAY_NO_VALUE,
 };
 static bool link_connected[DISPLAY_LINK_COUNT];
+static atomic_t links_connecting;
+static bool blink_hidden;
 static int16_t ride_grade;
 static int ride_gear;
 static int ride_gear_count;
@@ -230,6 +233,9 @@ static void draw_toolbar(void)
     for (int i = 0; i < DISPLAY_LINK_COUNT; i++) {
         char icon[] = {link_icons[i], '\0'};
 
+        if (blink_hidden && !link_connected[i] && atomic_test_bit(&links_connecting, i)) {
+            continue;
+        }
         draw_text(4 + i * ICON_PITCH, (TOOLBAR_H - font_small.height) / 2, icon, &font_small,
                   link_connected[i] ? COLOR_ON : COLOR_OFF);
     }
@@ -286,6 +292,27 @@ static void mark_dirty(atomic_val_t bits)
     atomic_or(&dirty, bits);
     if (ready) {
         k_work_submit(&redraw_work);
+    }
+}
+
+static void blink(struct k_work *work)
+{
+    bool active = atomic_get(&links_connecting) != 0;
+
+    blink_hidden = active && !blink_hidden;
+    mark_dirty(DIRTY_TOOLBAR);
+    if (active) {
+        k_work_schedule(k_work_delayable_from_work(work), BLINK_PERIOD);
+    }
+}
+
+static K_WORK_DELAYABLE_DEFINE(blink_work, blink);
+
+void display_set_connecting(enum display_link link, bool connecting)
+{
+    atomic_set_bit_to(&links_connecting, link, connecting);
+    if (connecting) {
+        k_work_schedule(&blink_work, K_NO_WAIT);
     }
 }
 

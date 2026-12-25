@@ -82,6 +82,21 @@ static bool parse_ad(struct bt_data *data, void *user_data)
     return true;
 }
 
+static void set_busy(int i)
+{
+    int old = busy_slot;
+
+    busy_slot = i;
+    if (listener && listener->connecting) {
+        if (old >= 0) {
+            listener->connecting(old, false);
+        }
+        if (i >= 0) {
+            listener->connecting(i, true);
+        }
+    }
+}
+
 static bool slot_wanted(int i)
 {
     return slots[i].client && !slots[i].conn;
@@ -196,7 +211,7 @@ static bool connect_next(void)
             LOG_ERR("connect %d: %d", i, err);
             continue;
         }
-        busy_slot = i;
+        set_busy(i);
         return true;
     }
     return false;
@@ -286,7 +301,7 @@ static void release(int i, bool block)
         if (block) {
             retry_block_add(&retry_block, bt_conn_get_dst(slots[i].conn), k_uptime_get());
         }
-        busy_slot = -1;
+        set_busy(-1);
     }
     bt_conn_unref(slots[i].conn);
     slots[i].conn = NULL;
@@ -388,7 +403,7 @@ void central_ready(enum central_slot slot)
         save_slot(slot);
     }
     k_work_cancel_delayable(&setup_timeout_work);
-    busy_slot = -1;
+    set_busy(-1);
     central_submit(&advance_work);
 }
 

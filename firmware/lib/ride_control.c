@@ -30,9 +30,9 @@ uint32_t ride_control_press(struct ride_control *control, int side, uint32_t but
     return pressed;
 }
 
-static int count(uint32_t pressed, uint32_t bits)
+static int shift(uint32_t pressed, uint32_t up, uint32_t down, int step)
 {
-    return (pressed & bits) ? 1 : 0;
+    return ((pressed & up) ? step : 0) - ((pressed & down) ? step : 0);
 }
 
 unsigned int ride_control_apply(struct ride_control *control, uint32_t pressed)
@@ -47,9 +47,10 @@ unsigned int ride_control_apply(struct ride_control *control, uint32_t pressed)
     if (pressed & ZWIFT_BUTTON_DOWN) {
         grade = MAX(RIDE_GRADE_MIN, grade - RIDE_GRADE_STEP);
     }
-    gear += count(pressed, ZWIFT_BUTTON_SHIFT_UP_LEFT) + count(pressed, ZWIFT_BUTTON_SHIFT_UP_RIGHT);
-    gear -= count(pressed, ZWIFT_BUTTON_SHIFT_DOWN_LEFT) +
-            count(pressed, ZWIFT_BUTTON_SHIFT_DOWN_RIGHT);
+    gear += shift(pressed, ZWIFT_BUTTON_SHIFT_UP_LEFT, ZWIFT_BUTTON_SHIFT_DOWN_LEFT,
+                  RIDE_SHIFT_STEP_LEFT);
+    gear += shift(pressed, ZWIFT_BUTTON_SHIFT_UP_RIGHT, ZWIFT_BUTTON_SHIFT_DOWN_RIGHT,
+                  RIDE_SHIFT_STEP_RIGHT);
     gear = CLAMP(gear, 0, GEARBOX_COUNT - 1);
     if (grade != control->grade) {
         control->grade = grade;

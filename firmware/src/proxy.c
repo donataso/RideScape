@@ -439,7 +439,20 @@ static void scan_ended(void)
     notify(PAIRING_ATTR, &value, sizeof(value));
 }
 
+static void connecting(enum central_slot slot, bool active)
+{
+    static const enum display_link links[CENTRAL_SLOT_COUNT] = {
+        [CENTRAL_TRAINER] = DISPLAY_LINK_TRAINER,
+        [CENTRAL_HR] = DISPLAY_LINK_HR,
+        [CENTRAL_LEFT] = DISPLAY_LINK_LEFT_CONTROLLER,
+        [CENTRAL_RIGHT] = DISPLAY_LINK_RIGHT_CONTROLLER,
+    };
+
+    display_set_connecting(links[slot], active);
+}
+
 static const struct central_listener central_listener = {
+    .connecting = connecting,
     .paired_changed = paired_changed,
     .scan_result = scan_result,
     .scan_ended = scan_ended,
