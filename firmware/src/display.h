@@ -20,6 +20,14 @@ enum display_metric
     DISPLAY_HR,
     DISPLAY_CADENCE,
     DISPLAY_RIDE_TIME,
+    DISPLAY_SPEED,
+    DISPLAY_DISTANCE,
+    DISPLAY_ASCENT,
+    DISPLAY_DESCENT,
+    DISPLAY_AVG_POWER,
+    DISPLAY_AVG_HR,
+    DISPLAY_AVG_CADENCE,
+    DISPLAY_AVG_SPEED,
     DISPLAY_METRIC_COUNT,
 };
 
@@ -34,8 +42,12 @@ int display_init(void);
 void display_set_link(enum display_link link, bool connected);
 /* Blinks the icon until the link is connected. */
 void display_set_connecting(enum display_link link, bool connecting);
-/* Ride time in seconds. DISPLAY_NO_VALUE shows "--". */
+/* Time in s, speed in 0.01 km/h, distance and climb in m. DISPLAY_NO_VALUE shows "--". */
 void display_set_metric(enum display_metric metric, int32_t value);
+/* One sample per second. DISPLAY_NO_VALUE leaves a gap. */
+void display_add_chart(int power, int hr);
+/* Moves through the screens and wraps around. */
+void display_step_screen(int step);
 /* Grade in 0.01 %. Gear counts from 1. */
 void display_set_ride(int16_t grade, int gear, int gear_count);
 void display_set_timer(enum display_timer timer);

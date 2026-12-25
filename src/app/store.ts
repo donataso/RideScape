@@ -13,6 +13,7 @@ import { AUTO_PAUSE_DELAY_S, Recorder, type ActivitySnapshot, type ExploreRef, t
 import { decodeBackup, encodeBackup, type ImportMode } from '@/core/backup';
 import { canRestoreDevices, isBluetoothAvailable } from '@/core/ble';
 import { DATABASES, type DatabaseKey } from '@/core/databases';
+import { BrakePulls } from '@/core/brake-pulls';
 import { NO_BRAKES, type BikeData, type Brakes, type ButtonEvent, type Status, type Trainer } from '@/core/device';
 import { hrZoneSettings, hrZones, validHrZones, type HrZones, type HrZoneSettings } from '@/core/hr-zones';
 import { IndexedDbStore, KeyedIndexedDbStore } from '@/core/idb-store';
@@ -283,6 +284,7 @@ export class AppStore {
 
   state: AppState;
   #brakesByController: Brakes[] = [];
+  readonly #brakePulls = new BrakePulls();
   #onOffDownMs?: number;
   #shiftingModel?: ShiftingModel;
   #routeKey = '';
@@ -917,9 +919,6 @@ patch.grade = Math.min(GRADE_MAX, this.state.grade + 1);
     if (e.button === 'down' && this.state.manualGrade) {
 patch.grade = Math.max(GRADE_MIN, this.state.grade - 1);
 }
-    if (e.button === 'left' || e.button === 'right') {
-      this.setTurn(e.button);
-    }
     this.#set(patch);
     const shift = SHIFTS[e.button];
     if (shift) {
@@ -942,12 +941,14 @@ this.shifter.shift(...shift);
 
   #setBrakes(i: number, b: Brakes): void {
     this.#brakesByController[i] = b;
-    this.#set({
-      brakes: {
-        left: strongest(this.#brakesByController.map((x) => x.left)),
-        right: strongest(this.#brakesByController.map((x) => x.right)),
-      },
-    });
+    const brakes = {
+      left: strongest(this.#brakesByController.map((x) => x.left)),
+      right: strongest(this.#brakesByController.map((x) => x.right)),
+    };
+    for (const side of this.#brakePulls.update(brakes)) {
+      this.setTurn(side);
+    }
+    this.#set({ brakes });
   }
 
   #sampleLive(): void {

@@ -124,4 +124,11 @@ ZTEST(ride_control, test_take_web_wheel)
     zassert_mem_equal(wheel, web, sizeof(web));
 }
 
+ZTEST(ride_control, test_screen_step)
+{
+    zassert_equal(ride_control_screen_step(ZWIFT_BUTTON_RIGHT), 1);
+    zassert_equal(ride_control_screen_step(ZWIFT_BUTTON_LEFT), -1);
+    zassert_equal(ride_control_screen_step(ZWIFT_BUTTON_UP), 0);
+}
+
 ZTEST_SUITE(ride_control, NULL, NULL, before, NULL, NULL);

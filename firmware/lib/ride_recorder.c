@@ -36,6 +36,7 @@ static void run(struct ride_recorder *recorder, const struct ride_timer *timer)
         recorder->start_ms = timer->running_since_ms;
         recorder->paused_ms = 0;
         recorder->samples = 0;
+        ride_stats_reset(&recorder->stats);
         recorder->sink->begin(recorder->start_ms);
         return;
     }
@@ -43,6 +44,7 @@ static void run(struct ride_recorder *recorder, const struct ride_timer *timer)
                        recorder->paused_ms;
     uint8_t item[RIDE_ITEM_MAX];
 
+    ride_stats_resume(&recorder->stats);
     if (pause_ms > 0) {
         recorder->paused_ms += pause_ms;
         recorder->sink->data(item, ride_encode_pause((uint32_t)pause_ms, item));
@@ -57,6 +59,7 @@ static void follow(struct ride_recorder *recorder, uint32_t seconds,
     if (seconds < recorder->samples) {
         recorder->sink->data(item, ride_encode_trim(recorder->samples - seconds, item));
         recorder->samples = seconds;
+        ride_stats_drop_idle(&recorder->stats);
     }
     while (recorder->samples < seconds) {
         uint32_t age = seconds - recorder->samples - 1;
@@ -64,6 +67,7 @@ static void follow(struct ride_recorder *recorder, uint32_t seconds,
             age ? &recorder->history[MIN(age, RIDE_PRE_ROLL) - 1] : sample;
 
         recorder->sink->data(item, ride_encode_sample(&recorder->encoder, source, item));
+        ride_stats_add(&recorder->stats, source);
         recorder->samples++;
     }
 }
@@ -74,6 +78,7 @@ void ride_recorder_update(struct ride_recorder *recorder, const struct ride_time
     if (timer->state == RIDE_TIMER_IDLE) {
         if (recorder->state != RIDE_TIMER_IDLE) {
             recorder->sink->end(timer->saved);
+            ride_stats_reset(&recorder->stats);
         }
     } else {
         if (timer->state == RIDE_TIMER_RUNNING && recorder->state != RIDE_TIMER_RUNNING) {

@@ -11,7 +11,7 @@ RideScape is a client-only, offline-capable PWA. All data stays in the browser.
 - Zwift Ride controllers: virtual shifting and buttons.
 - GPX route import, route map, elevation profile and personal records.
 - Street View along the route. Drag to look around while you ride.
-- Explore mode: pick a point on the map and ride from there in Street View. Choose the road at junctions with the on-screen arrows, the keyboard arrow keys or the Zwift Ride direction buttons. Turn around at any time.
+- Explore mode: pick a point on the map and ride from there in Street View. Choose the road at junctions with the on-screen arrows, the keyboard arrow keys or the Zwift Ride brakes. Turn around at any time.
 - Terrain grade and elevation in explore mode.
 - Activity history with charts. Export as `.fit`.
 - Backup and restore of settings, routes and activities as JSON.

@@ -140,6 +140,22 @@ ZTEST(ride_recorder, test_auto_pause_drops_the_idle_samples)
     zassert_equal(samples(), 10);
 }
 
+ZTEST(ride_recorder, test_stats_follow_the_ride)
+{
+    ride_timer_cadence(&timer, 0, true);
+    press(1000, ZWIFT_BUTTON_ON_OFF_LEFT);
+    run_until(1100, 11000);
+    ride_timer_cadence(&timer, 11000, false);
+    sample = (struct ride_sample){{0, 0, 90, 0, 0}};
+    run_until(11100, 20000);
+    zassert_equal(ride_stats_average(&recorder.stats, RIDE_POWER), 53);
+    run_until(20100, 11000 + RIDE_TIMER_AUTO_PAUSE_MS + 1000);
+    zassert_equal(ride_stats_average(&recorder.stats, RIDE_POWER), 100);
+    open_choice(80000);
+    press(82000, ZWIFT_BUTTON_RIGHT);
+    zassert_equal(ride_stats_average(&recorder.stats, RIDE_POWER), RIDE_NO_VALUE);
+}
+
 ZTEST(ride_recorder, test_save_and_discard)
 {
     press(1000, ZWIFT_BUTTON_ON_OFF_LEFT);

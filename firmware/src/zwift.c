@@ -49,8 +49,9 @@ static void update_keypad(struct ride *ride, const struct zwift_keypad *keypad)
         ride->keypad.brakes[1] != keypad->brakes[1]) {
         ride->keypad = *keypad;
         proxy_keypad(ride->side, keypad->buttons, keypad->brakes[0], keypad->brakes[1]);
-        recording_keypad(ride->side, keypad->buttons);
+        /* Before recording_keypad, which can close the choice with the same press. */
         ride_keypad(ride->side, keypad->buttons);
+        recording_keypad(ride->side, keypad->buttons);
     }
 }
 

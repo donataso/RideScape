@@ -28,7 +28,12 @@ USB-powered device that controls the trainer and shows live data without a phone
 
 ## Screen
 - Toolbar with icons K (trainer), Z (left controller), Z (right controller), heart (HR). Red: not connected. Green: connected.
-- Below the toolbar, a 2×2 grid of large digits: power, HR, cadence, ride time.
+- Below the toolbar, one of the metric screens. Left/right on the left controller goes through them, also while the web app is connected:
+  - power, HR, cadence, ride time
+  - speed, distance, ascent, descent
+  - averages: power, HR, cadence, speed
+  - live chart of power and HR, with the default HR zone colours of the web app
+- To add a screen, add a line to `screens` in `src/display.c`: four metrics for a grid, or an own draw function.
 
 ## Connecting
 - At power-on, connect to the saved devices. Search only for the types that are not found.

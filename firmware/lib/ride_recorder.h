@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ride_codec.h"
+#include "ride_stats.h"
 #include "ride_timer.h"
 
 /* Seconds of samples kept before a start, for the pedaling that started the timer. */
@@ -22,6 +23,7 @@ struct ride_recorder
     int64_t start_ms;
     int64_t paused_ms;
     uint32_t samples;
+    struct ride_stats stats;
     /* Newest first. */
     struct ride_sample history[RIDE_PRE_ROLL];
     int64_t history_ms;

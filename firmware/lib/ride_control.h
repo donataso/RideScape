@@ -30,6 +30,8 @@ struct ride_control
 void ride_control_init(struct ride_control *control);
 /* Returns the buttons that went down. */
 uint32_t ride_control_press(struct ride_control *control, int side, uint32_t buttons);
+/* 1 = next screen, -1 = previous. */
+int ride_control_screen_step(uint32_t pressed);
 /* Return enum ride_change bits. */
 unsigned int ride_control_apply(struct ride_control *control, uint32_t pressed);
 unsigned int ride_control_take_simulation(struct ride_control *control,

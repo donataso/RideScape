@@ -35,6 +35,11 @@ static int shift(uint32_t pressed, uint32_t up, uint32_t down, int step)
     return ((pressed & up) ? step : 0) - ((pressed & down) ? step : 0);
 }
 
+int ride_control_screen_step(uint32_t pressed)
+{
+    return shift(pressed, ZWIFT_BUTTON_RIGHT, ZWIFT_BUTTON_LEFT, 1);
+}
+
 unsigned int ride_control_apply(struct ride_control *control, uint32_t pressed)
 {
     unsigned int changes = 0;

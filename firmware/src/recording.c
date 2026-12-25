@@ -18,11 +18,24 @@ static struct ride_sample sample = {
     .values = {RIDE_NO_VALUE, RIDE_NO_VALUE, RIDE_NO_VALUE, RIDE_NO_VALUE, 0},
 };
 
+static int64_t chart_ms;
+
 static const struct ride_sink sink = {
     .begin = rides_begin,
     .data = rides_data,
     .end = rides_end,
 };
+
+static void show_stats(const struct ride_stats *stats)
+{
+    display_set_metric(DISPLAY_DISTANCE, ride_stats_distance_m(stats));
+    display_set_metric(DISPLAY_ASCENT, ride_stats_ascent_m(stats));
+    display_set_metric(DISPLAY_DESCENT, ride_stats_descent_m(stats));
+    display_set_metric(DISPLAY_AVG_POWER, ride_stats_average(stats, RIDE_POWER));
+    display_set_metric(DISPLAY_AVG_HR, ride_stats_average(stats, RIDE_HEART_RATE));
+    display_set_metric(DISPLAY_AVG_CADENCE, ride_stats_average(stats, RIDE_CADENCE));
+    display_set_metric(DISPLAY_AVG_SPEED, ride_stats_average(stats, RIDE_SPEED));
+}
 
 static void update(int64_t now_ms)
 {
@@ -33,6 +46,7 @@ static void update(int64_t now_ms)
     };
 
     ride_recorder_update(&recorder, &timer, now_ms, &sample);
+    show_stats(&recorder.stats);
     display_set_metric(DISPLAY_RIDE_TIME,
                        (int32_t)(ride_timer_elapsed_ms(&timer, now_ms) / MS_PER_S));
     display_set_timer(timer_states[timer.state]);
@@ -49,6 +63,10 @@ static void tick(struct k_work *work)
 
     ride_timer_tick(&timer, now_ms);
     update(now_ms);
+    if (now_ms - chart_ms >= MS_PER_S) {
+        chart_ms = now_ms;
+        display_add_chart(sample.values[RIDE_POWER], sample.values[RIDE_HEART_RATE]);
+    }
     k_mutex_unlock(&lock);
     k_work_schedule(&tick_work, TICK);
 }

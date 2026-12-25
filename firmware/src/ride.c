@@ -38,7 +38,12 @@ void ride_keypad(int side, uint32_t buttons)
     k_mutex_lock(&lock, K_FOREVER);
     uint32_t pressed = ride_control_press(&control, side, buttons);
 
-    if (!web_connected && !recording_choosing()) {
+    bool choosing = recording_choosing();
+
+    if (!choosing) {
+        display_step_screen(ride_control_screen_step(pressed));
+    }
+    if (!web_connected && !choosing) {
         unsigned int changes = ride_control_apply(&control, pressed);
 
         send(changes);

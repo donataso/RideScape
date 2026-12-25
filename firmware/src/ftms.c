@@ -56,6 +56,9 @@ static void show_bike_data(const uint8_t *data, uint16_t len)
     struct bike_data parsed;
 
     bike_data_parse(data, len, &parsed);
+    if (parsed.has_speed) {
+        display_set_metric(DISPLAY_SPEED, parsed.speed);
+    }
     if (parsed.has_cadence) {
         display_set_metric(DISPLAY_CADENCE, parsed.cadence_rpm);
     }
@@ -254,6 +257,7 @@ static void disconnected(void)
     proxy_set_link(DISPLAY_LINK_TRAINER, false);
     display_set_metric(DISPLAY_POWER, DISPLAY_NO_VALUE);
     display_set_metric(DISPLAY_CADENCE, DISPLAY_NO_VALUE);
+    display_set_metric(DISPLAY_SPEED, DISPLAY_NO_VALUE);
     recording_no_bike();
 }
 
