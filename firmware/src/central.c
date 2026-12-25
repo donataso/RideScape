@@ -11,14 +11,20 @@
 
 #include "adv_match.h"
 #include "central.h"
+#include "retry_block.h"
 
 LOG_MODULE_REGISTER(central, LOG_LEVEL_INF);
 
 #define SCAN_WINDOW K_SECONDS(2)
+#define SETUP_TIMEOUT K_SECONDS(10)
+#define QUEUE_STACK 2048
+#define SAVE_STACK 4096
+#define SAVE_PRIO 10
 #define SELECT_TIMEOUT K_SECONDS(30)
 #define SELECT_TICK K_MSEC(250)
 #define SELECT_RESEND_MS 1000
 #define SELECT_MAX 32
+#define AUTOCONNECT_UNSAVED BIT(CENTRAL_SLOT_COUNT)
 
 struct slot
 {
@@ -51,10 +57,24 @@ static struct slot slots[CENTRAL_SLOT_COUNT];
 static const struct central_listener *listener;
 static bool autoconnect = true;
 static int busy_slot = -1;
+static struct retry_block retry_block;
 static int select_slot = -1;
 static struct found found[SELECT_MAX];
 static size_t found_count;
 static struct k_spinlock found_lock;
+
+static K_THREAD_STACK_DEFINE(queue_stack, QUEUE_STACK);
+static struct k_work_q queue;
+static K_THREAD_STACK_DEFINE(save_stack, SAVE_STACK);
+static struct k_work_q save_queue;
+static atomic_t unsaved;
+
+BUILD_ASSERT(sizeof(bt_addr_le_t) == RETRY_BLOCK_ADDR_LEN);
+
+void central_submit(struct k_work *work)
+{
+    k_work_submit_to_queue(&queue, work);
+}
 
 static bool parse_ad(struct bt_data *data, void *user_data)
 {
@@ -129,6 +149,9 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
         select_found(addr, rssi, &info);
         return;
     }
+    if (retry_block_has(&retry_block, addr, k_uptime_get())) {
+        return;
+    }
     for (int i = 0; i < CENTRAL_SLOT_COUNT; i++) {
         struct slot *s = &slots[i];
         bool is_best = s->has_best && bt_addr_le_eq(addr, &s->best);
@@ -201,7 +224,7 @@ static void scan_start(void)
     if (err && err != -EALREADY) {
         LOG_ERR("scan: %d", err);
     }
-    k_work_reschedule(&scan_window_work, SCAN_WINDOW);
+    k_work_reschedule_for_queue(&queue, &scan_window_work, SCAN_WINDOW);
 }
 
 static void advance(void)
@@ -246,14 +269,28 @@ static int slot_of(struct bt_conn *conn)
     return -1;
 }
 
-static void release(int i)
+static void setup_timeout(struct k_work *work)
 {
-    bt_conn_unref(slots[i].conn);
-    slots[i].conn = NULL;
+    if (busy_slot >= 0) {
+        LOG_ERR("setup timeout %d", busy_slot);
+        central_failed(busy_slot);
+    }
+}
+
+static K_WORK_DELAYABLE_DEFINE(setup_timeout_work, setup_timeout);
+
+static void release(int i, bool block)
+{
     if (busy_slot == i) {
+        k_work_cancel_delayable(&setup_timeout_work);
+        if (block) {
+            retry_block_add(&retry_block, bt_conn_get_dst(slots[i].conn), k_uptime_get());
+        }
         busy_slot = -1;
     }
-    k_work_submit(&advance_work);
+    bt_conn_unref(slots[i].conn);
+    slots[i].conn = NULL;
+    central_submit(&advance_work);
 }
 
 static void connected(struct bt_conn *conn, uint8_t err)
@@ -264,9 +301,10 @@ static void connected(struct bt_conn *conn, uint8_t err)
         return;
     }
     if (err) {
-        release(i);
+        release(i, true);
         return;
     }
+    k_work_reschedule_for_queue(&queue, &setup_timeout_work, SETUP_TIMEOUT);
     slots[i].client->connected(conn);
 }
 
@@ -277,7 +315,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
     if (i < 0) {
         return;
     }
-    release(i);
+    release(i, reason != BT_HCI_ERR_CONN_FAIL_TO_ESTAB);
     if (slots[i].client->disconnected) {
         slots[i].client->disconnected();
     }
@@ -288,15 +326,44 @@ BT_CONN_CB_DEFINE(central_conn_cb) = {
     .disconnected = disconnected,
 };
 
+static void save_slots(struct k_work *work)
+{
+    atomic_val_t bits = atomic_clear(&unsaved);
+
+    for (int i = 0; i < CENTRAL_SLOT_COUNT; i++) {
+        struct slot *s = &slots[i];
+        char key[24];
+        char name_key[24];
+
+        if (!(bits & BIT(i))) {
+            continue;
+        }
+        snprintf(key, sizeof(key), "central/%d", i);
+        snprintf(name_key, sizeof(name_key), "central/%d/name", i);
+        if (s->has_saved) {
+            settings_save_one(key, &s->saved, sizeof(s->saved));
+            settings_save_one(name_key, s->saved_name, strlen(s->saved_name));
+        } else {
+            settings_delete(key);
+            settings_delete(name_key);
+        }
+    }
+    if (bits & AUTOCONNECT_UNSAVED) {
+        settings_save_one("central/auto", &autoconnect, sizeof(autoconnect));
+    }
+}
+
+static K_WORK_DEFINE(save_work, save_slots);
+
+static void save(atomic_val_t bits)
+{
+    atomic_or(&unsaved, bits);
+    k_work_submit_to_queue(&save_queue, &save_work);
+}
+
 static void save_slot(enum central_slot slot)
 {
-    struct slot *s = &slots[slot];
-    char key[24];
-
-    snprintf(key, sizeof(key), "central/%d", slot);
-    settings_save_one(key, &s->saved, sizeof(s->saved));
-    snprintf(key, sizeof(key), "central/%d/name", slot);
-    settings_save_one(key, s->saved_name, strlen(s->saved_name));
+    save(BIT(slot));
     if (listener && listener->paired_changed) {
         listener->paired_changed(slot);
     }
@@ -320,8 +387,9 @@ void central_ready(enum central_slot slot)
         }
         save_slot(slot);
     }
+    k_work_cancel_delayable(&setup_timeout_work);
     busy_slot = -1;
-    k_work_submit(&advance_work);
+    central_submit(&advance_work);
 }
 
 void central_failed(enum central_slot slot)
@@ -344,8 +412,8 @@ void central_set_listener(const struct central_listener *l)
 void central_set_autoconnect(bool on)
 {
     autoconnect = on;
-    settings_save_one("central/auto", &autoconnect, sizeof(autoconnect));
-    k_work_submit(&advance_work);
+    save(AUTOCONNECT_UNSAVED);
+    central_submit(&advance_work);
 }
 
 bool central_autoconnect(void)
@@ -400,7 +468,7 @@ static void select_tick(struct k_work *work)
         }
     }
     if (select_slot >= 0) {
-        k_work_reschedule(&select_tick_work, SELECT_TICK);
+        k_work_reschedule_for_queue(&queue, &select_tick_work, SELECT_TICK);
     }
 }
 
@@ -417,8 +485,8 @@ void central_scan_start(enum central_slot slot)
     select_slot = slot;
     k_spin_unlock(&found_lock, key);
     k_work_cancel_delayable(&scan_window_work);
-    k_work_reschedule(&select_timeout_work, SELECT_TIMEOUT);
-    k_work_reschedule(&select_tick_work, SELECT_TICK);
+    k_work_reschedule_for_queue(&queue, &select_timeout_work, SELECT_TIMEOUT);
+    k_work_reschedule_for_queue(&queue, &select_tick_work, SELECT_TICK);
     advance();
 }
 
@@ -455,6 +523,7 @@ void central_select(enum central_slot slot, const bt_addr_le_t *addr)
     struct slot *s = &slots[slot];
 
     found_name(addr, s->saved_name);
+    retry_block_remove(&retry_block, addr);
     central_scan_stop();
     bt_addr_le_copy(&s->saved, addr);
     s->has_saved = true;
@@ -462,24 +531,17 @@ void central_select(enum central_slot slot, const bt_addr_le_t *addr)
     if (s->conn && !bt_addr_le_eq(bt_conn_get_dst(s->conn), addr)) {
         bt_conn_disconnect(s->conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
     } else {
-        k_work_submit(&advance_work);
+        central_submit(&advance_work);
     }
 }
 
 void central_forget(enum central_slot slot)
 {
     struct slot *s = &slots[slot];
-    char key[24];
 
     s->has_saved = false;
     s->saved_name[0] = '\0';
-    snprintf(key, sizeof(key), "central/%d", slot);
-    settings_delete(key);
-    snprintf(key, sizeof(key), "central/%d/name", slot);
-    settings_delete(key);
-    if (listener && listener->paired_changed) {
-        listener->paired_changed(slot);
-    }
+    save_slot(slot);
     if (s->conn) {
         bt_conn_disconnect(s->conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
     }
@@ -521,6 +583,13 @@ SETTINGS_STATIC_HANDLER_DEFINE(central, "central", NULL, settings_set, NULL, NUL
 
 int central_init(void)
 {
-    k_work_submit(&advance_work);
+    static const struct k_work_queue_config queue_config = {.name = "central"};
+    static const struct k_work_queue_config save_config = {.name = "central_save"};
+
+    k_work_queue_start(&queue, queue_stack, K_THREAD_STACK_SIZEOF(queue_stack),
+                       CONFIG_SYSTEM_WORKQUEUE_PRIORITY, &queue_config);
+    k_work_queue_start(&save_queue, save_stack, K_THREAD_STACK_SIZEOF(save_stack), SAVE_PRIO,
+                       &save_config);
+    central_submit(&advance_work);
     return 0;
 }

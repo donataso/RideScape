@@ -188,7 +188,7 @@ static ssize_t write_settings(struct bt_conn *conn, const struct bt_gatt_attr *a
         return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
     }
     memcpy(pending_settings, buf, SETTINGS_WRITE_LEN);
-    k_work_submit(&apply_settings_work);
+    central_submit(&apply_settings_work);
     return len;
 }
 
@@ -297,7 +297,7 @@ static ssize_t write_pairing(struct bt_conn *conn, const struct bt_gatt_attr *at
     if (k_msgq_put(&pairing_cmds, cmd, K_NO_WAIT)) {
         return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
     }
-    k_work_submit(&pairing_work);
+    central_submit(&pairing_work);
     return len;
 }
 
@@ -533,7 +533,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
     }
     web_conn = bt_conn_ref(conn);
     ride_set_web(true);
-    k_work_submit(&stop_scan_work);
+    central_submit(&stop_scan_work);
     k_work_submit(&advertise_work);
 }
 
@@ -543,7 +543,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
         bt_conn_unref(web_conn);
         web_conn = NULL;
         ride_set_web(false);
-        k_work_submit(&stop_scan_work);
+        central_submit(&stop_scan_work);
     }
 }
 

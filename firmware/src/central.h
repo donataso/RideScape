@@ -25,6 +25,7 @@ struct central_listener
 
 void central_register(enum central_slot slot, const struct central_client *client);
 void central_set_listener(const struct central_listener *listener);
+void central_submit(struct k_work *work);
 void central_ready(enum central_slot slot);
 void central_failed(enum central_slot slot);
 void central_set_autoconnect(bool on);
