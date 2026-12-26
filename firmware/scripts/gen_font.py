@@ -9,11 +9,13 @@ HEART = "\x03"
 PLAY = "\x10"
 STOP = "\x11"
 SYMBOLS = {HEART: "\u2665", PLAY: "\u25b6", STOP: "\u25a0"}
+ASCII = "".join(map(chr, range(0x20, 0x7f)))
 
 FONTS = [
     ("font_large", 34, "0123456789-."),
     ("font_medium", 23, "0123456789:-.ACDEILNRSV"),
-    ("font_small", 11, "ABCDEGHIKMNPRSTVWZ0123456789-.%/ " + HEART + PLAY + STOP),
+    ("font_list", 12, ASCII),
+    ("font_small", 11, "ABCDEFGHIKLMNOPRSTUVWXYZ0123456789-.%/ " + HEART + PLAY + STOP),
 ]
 
 

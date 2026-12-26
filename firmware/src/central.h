@@ -24,6 +24,21 @@ struct central_listener
     void (*scan_ended)(void);
 };
 
+enum central_link_state
+{
+    CENTRAL_LINK_NONE,
+    CENTRAL_LINK_CONNECTING,
+    CENTRAL_LINK_READY,
+};
+
+#define CENTRAL_NO_RSSI 127
+
+struct central_link
+{
+    char name[CENTRAL_NAME_MAX + 1];
+    int8_t rssi;
+};
+
 void central_register(enum central_slot slot, const struct central_client *client);
 void central_set_listener(const struct central_listener *listener);
 void central_submit(struct k_work *work);
@@ -33,6 +48,8 @@ void central_set_autoconnect(bool on);
 bool central_autoconnect(void);
 /* Returns false if nothing is saved. name gets CENTRAL_NAME_MAX + 1 bytes. */
 bool central_paired(enum central_slot slot, bt_addr_le_t *addr, char *name);
+/* Waits for the controller. Call it from the central work queue. */
+enum central_link_state central_link(enum central_slot slot, struct central_link *link);
 /* Call these from the system work queue. */
 void central_scan_start(enum central_slot slot);
 void central_scan_stop(void);

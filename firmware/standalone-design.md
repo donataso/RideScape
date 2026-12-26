@@ -34,6 +34,8 @@ USB-powered device that controls the trainer and shows live data without a phone
   - speed, distance, ascent, descent
   - averages: power, HR, cadence, speed
   - live chart of power and HR, with the default HR zone colours of the web app
+  - device: battery level, battery voltage, average current and time left, both estimated from the discharge since power-on. The current needs the battery capacity from the settings
+  - Bluetooth: device name, web app connection, name and signal strength (dBm) of each connected BLE device
 - To add a screen, add a line to `screens` in `src/display.c`: four metrics for a grid, or an own draw function.
 
 ## Connecting
@@ -74,7 +76,7 @@ In proxy mode the web app connects only to the device. UUIDs and bit values are 
     - byte 5: left brake, int8, −100–100.
     - byte 6: right brake, int8, −100–100.
   - Slot = index in `PAIR_SLOTS`. Address = type byte, then 6 bytes LE.
-  - `SETTINGS_CHAR` (read, write, notify): flags (`SETTINGS_AUTOCONNECT`), ANT+ HR device number (uint16 LE, `ANT_ANY_STRAP` = any), ANT+ HR device number in use (uint16 LE, 0 = none; ignored on write).
+  - `SETTINGS_CHAR` (read, write, notify): flags (`SETTINGS_AUTOCONNECT`), ANT+ HR device number (uint16 LE, `ANT_ANY_STRAP` = any), ANT+ HR device number in use (uint16 LE, 0 = none; ignored on write), battery capacity (uint16 LE, mAh, 0 = unknown).
   - `PAIRED_CHAR` (read, notify): records of slot, address (all zero = none), name length, name. A read gives all slots; a notification gives the changed slot.
   - `PAIRING_CHAR` (write, notify): commands `PAIRING_OP` scan (slot), stop, select (slot, address), forget (slot). Select and forget disconnect the slot's current device. Notifications: scan result (slot, RSSI int8, address, name) for devices of the slot's type, repeated with a live RSSI; `scanEnded` when the scan stops (timeout, stop, select or web disconnect).
   - `RIDES_CHAR` (write, notify): commands `RIDES_OP` list, read (id), delete (id), set downloaded (id); id is uint32 LE. Each reply starts with its op, and `done` (op, `RIDES_STATUS`) ends it. The ride being recorded is not listed.

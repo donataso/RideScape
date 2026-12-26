@@ -29,7 +29,7 @@ LOG_MODULE_REGISTER(display, LOG_LEVEL_INF);
 #define BATTERY_H 7
 #define BATTERY_LOW_PERCENT 20
 #define BLINK_PERIOD K_MSEC(300)
-#define TEXT_MAX 16
+#define TEXT_MAX 32
 #define ALPHA_MAX 15
 #define GRID_CELLS 4
 #define CELL_X(i) (((i) % 2) * CELL_W)
@@ -55,6 +55,12 @@ LOG_MODULE_REGISTER(display, LOG_LEVEL_INF);
 #define CHOICE_ROW_H ((SCREEN_H - TOOLBAR_H) / RIDE_TIMER_OPTION_COUNT)
 #define DIRTY_SCREEN BIT(DISPLAY_METRIC_COUNT + 2)
 #define DIRTY_CHART BIT(DISPLAY_METRIC_COUNT + 3)
+#define DIRTY_DEVICE BIT(DISPLAY_METRIC_COUNT + 4)
+#define DIRTY_BLUETOOTH BIT(DISPLAY_METRIC_COUNT + 5)
+#define LIST_ROWS 6
+#define LIST_ROW_H ((GRID_BOTTOM - TOOLBAR_H) / LIST_ROWS)
+#define LIST_TEXT_X 57
+#define DETAIL_MAX 8
 
 static const struct device *const display_dev = DEVICE_DT_GET(DISPLAY_NODE);
 
@@ -113,7 +119,22 @@ static bool blink_hidden;
 static int16_t ride_grade;
 static int ride_gear;
 static int ride_gear_count;
-static int battery_level = DISPLAY_NO_VALUE;
+static struct display_battery battery = {
+    .level = DISPLAY_NO_VALUE,
+    .millivolts = DISPLAY_NO_VALUE,
+    .milliamps = DISPLAY_NO_VALUE,
+    .minutes_left = DISPLAY_NO_VALUE,
+};
+static struct bluetooth_row
+{
+    char text[TEXT_MAX];
+    char detail[DETAIL_MAX];
+} bluetooth_rows[DISPLAY_BLUETOOTH_COUNT] = {
+    [0 ... DISPLAY_BLUETOOTH_COUNT - 1] = {.text = "--"},
+    [DISPLAY_BLUETOOTH_NAME] = {.text = CONFIG_BT_DEVICE_NAME},
+};
+static struct k_spinlock bluetooth_lock;
+BUILD_ASSERT(DISPLAY_BLUETOOTH_COUNT <= LIST_ROWS);
 static enum display_timer timer_state;
 static struct live_chart chart;
 static int current_screen;
@@ -386,11 +407,146 @@ static void draw_chart(const struct screen *screen, atomic_val_t pending)
     }
 }
 
+static void format_battery_level(char *out)
+{
+    if (battery.level == DISPLAY_BATTERY_USB) {
+        strcpy(out, "USB");
+    } else if (battery.level == DISPLAY_NO_VALUE) {
+        strcpy(out, "--");
+    } else {
+        strcpy(append_uint(out, battery.level, 1), "%");
+    }
+}
+
+static void format_battery_voltage(char *out)
+{
+    if (battery.millivolts == DISPLAY_NO_VALUE) {
+        strcpy(out, "--");
+    } else {
+        append_decimal(out, battery.millivolts, 3, 2);
+        strcat(out, " V");
+    }
+}
+
+static void format_battery_current(char *out)
+{
+    if (battery.milliamps == DISPLAY_NO_VALUE) {
+        strcpy(out, "--");
+    } else {
+        strcpy(append_uint(out, battery.milliamps, 1), " mA average");
+    }
+}
+
+static void format_battery_time(char *out)
+{
+    if (battery.minutes_left == DISPLAY_NO_VALUE) {
+        strcpy(out, "--");
+        return;
+    }
+    if (battery.minutes_left >= 60) {
+        out = append_uint(out, battery.minutes_left / 60, 1);
+        strcpy(out, " h ");
+        out += strlen(out);
+    }
+    strcpy(append_uint(out, battery.minutes_left % 60, 1), " min left");
+}
+
+static const struct
+{
+    const char *label;
+    void (*format)(char *out);
+} device_rows[] = {
+    {"BATTERY", format_battery_level},
+    {"VOLTAGE", format_battery_voltage},
+    {"CURRENT", format_battery_current},
+    {"TIME", format_battery_time},
+};
+
+static void clear_below_row(int row)
+{
+    int y = TOOLBAR_H + row * LIST_ROW_H;
+
+    if (y < GRID_BOTTOM) {
+        for (int i = 0; i < GRID_CELLS; i++) {
+            int top = MAX(y, CELL_Y(i));
+
+            if (top < CELL_Y(i) + CELL_H) {
+                canvas_begin(CELL_X(i), top, CELL_W, CELL_Y(i) + CELL_H - top, COLOR_BG);
+                canvas_flush();
+            }
+        }
+    }
+}
+
+static void shorten(char *text, const struct font *font, int width)
+{
+    for (size_t len = strlen(text); len && text_width(text, font) > width; len--) {
+        text[len - 1] = '\0';
+    }
+}
+
+/* Shortens the text to fit before the detail. */
+static void draw_list_row(int row, const char *label, char *text, const char *detail)
+{
+    int y = TOOLBAR_H + row * LIST_ROW_H;
+    int text_y = y + (LIST_ROW_H - font_list.height) / 2;
+    int detail_x = SCREEN_W - 3 - text_width(detail, &font_list);
+
+    shorten(text, &font_list, detail_x - 3 - LIST_TEXT_X);
+    canvas_begin(0, y, SCREEN_W, LIST_ROW_H, COLOR_BG);
+    draw_text(3, y + (LIST_ROW_H - font_small.height) / 2, label, &font_small, COLOR_LABEL);
+    draw_text(LIST_TEXT_X, text_y, text, &font_list, COLOR_TEXT);
+    draw_text(detail_x, text_y, detail, &font_list, COLOR_LABEL);
+    canvas_flush();
+}
+
+static void draw_device(const struct screen *screen, atomic_val_t pending)
+{
+    if (pending & DIRTY_SCREEN) {
+        clear_below_row(ARRAY_SIZE(device_rows));
+    }
+    if (pending & (DIRTY_DEVICE | DIRTY_SCREEN)) {
+        for (int i = 0; i < ARRAY_SIZE(device_rows); i++) {
+            char text[TEXT_MAX];
+
+            device_rows[i].format(text);
+            draw_list_row(i, device_rows[i].label, text, "");
+        }
+    }
+}
+
+static const char *const bluetooth_labels[DISPLAY_BLUETOOTH_COUNT] = {
+    [DISPLAY_BLUETOOTH_NAME] = "NAME",
+    [DISPLAY_BLUETOOTH_WEB] = "WEB",
+    [DISPLAY_BLUETOOTH_TRAINER] = "TRAINER",
+    [DISPLAY_BLUETOOTH_LEFT] = "LEFT",
+    [DISPLAY_BLUETOOTH_RIGHT] = "RIGHT",
+    [DISPLAY_BLUETOOTH_HR] = "HR",
+};
+
+static void draw_bluetooth(const struct screen *screen, atomic_val_t pending)
+{
+    if (pending & DIRTY_SCREEN) {
+        clear_below_row(DISPLAY_BLUETOOTH_COUNT);
+    }
+    if (pending & (DIRTY_BLUETOOTH | DIRTY_SCREEN)) {
+        for (int i = 0; i < DISPLAY_BLUETOOTH_COUNT; i++) {
+            k_spinlock_key_t key = k_spin_lock(&bluetooth_lock);
+            struct bluetooth_row row = bluetooth_rows[i];
+
+            k_spin_unlock(&bluetooth_lock, key);
+            draw_list_row(i, bluetooth_labels[i], row.text, row.detail);
+        }
+    }
+}
+
 static const struct screen screens[] = {
     {draw_grid, {DISPLAY_POWER, DISPLAY_HR, DISPLAY_CADENCE, DISPLAY_RIDE_TIME}},
     {draw_grid, {DISPLAY_SPEED, DISPLAY_DISTANCE, DISPLAY_ASCENT, DISPLAY_DESCENT}},
     {draw_grid, {DISPLAY_AVG_POWER, DISPLAY_AVG_HR, DISPLAY_AVG_CADENCE, DISPLAY_AVG_SPEED}},
     {.draw = draw_chart},
+    {.draw = draw_device},
+    {.draw = draw_bluetooth},
 };
 
 static void draw_battery(void)
@@ -399,12 +555,12 @@ static void draw_battery(void)
     int bottom = top + BATTERY_H - 1;
     int right = BATTERY_X + BATTERY_W - 1;
     int inner_w = BATTERY_W - 2;
-    int filled = DIV_ROUND_UP(MIN(battery_level, 100) * inner_w, 100);
+    int filled = DIV_ROUND_UP(MIN(battery.level, 100) * inner_w, 100);
     uint16_t color = COLOR_TOOLBAR_TEXT;
 
-    if (battery_level == DISPLAY_BATTERY_USB) {
+    if (battery.level == DISPLAY_BATTERY_USB) {
         color = COLOR_ON;
-    } else if (battery_level <= BATTERY_LOW_PERCENT) {
+    } else if (battery.level <= BATTERY_LOW_PERCENT) {
         color = COLOR_OFF;
     }
     draw_column(BATTERY_X, top, bottom, color, ALPHA_MAX);
@@ -433,7 +589,7 @@ static void draw_toolbar(void)
         draw_text(4 + i * ICON_PITCH, (TOOLBAR_H - font_small.height) / 2, icon, &font_small,
                   link_connected[i] ? COLOR_ON : COLOR_OFF);
     }
-    if (battery_level != DISPLAY_NO_VALUE) {
+    if (battery.level != DISPLAY_NO_VALUE) {
         draw_battery();
     }
     if (ride_gear_count) {
@@ -558,11 +714,28 @@ void display_set_ride(int16_t grade, int gear, int gear_count)
     }
 }
 
-void display_set_battery(int level)
+void display_set_bluetooth(enum display_bluetooth row, const char *text, const char *detail)
 {
-    if (battery_level != level) {
-        battery_level = level;
-        mark_dirty(DIRTY_TOOLBAR);
+    struct bluetooth_row value = {0};
+
+    strncpy(value.text, text, sizeof(value.text) - 1);
+    strncpy(value.detail, detail, sizeof(value.detail) - 1);
+    k_spinlock_key_t key = k_spin_lock(&bluetooth_lock);
+    bool changed = memcmp(&bluetooth_rows[row], &value, sizeof(value)) != 0;
+
+    bluetooth_rows[row] = value;
+    k_spin_unlock(&bluetooth_lock, key);
+    if (changed) {
+        mark_dirty(DIRTY_BLUETOOTH);
+    }
+}
+
+void display_set_battery(const struct display_battery *value)
+{
+    if (battery.level != value->level || battery.millivolts != value->millivolts ||
+        battery.milliamps != value->milliamps || battery.minutes_left != value->minutes_left) {
+        battery = *value;
+        mark_dirty(DIRTY_TOOLBAR | DIRTY_DEVICE);
     }
 }
 

@@ -52,7 +52,7 @@ export function RidesCard({ rides }: { rides: RideScapeRides }) {
 
   const busy = loading || !!transfer;
   return (
-    <Card className="lg:col-span-2">
+    <Card className="lg:col-span-3">
       <CardHeader>
         <CardTitle>Rides</CardTitle>
         <CardDescription>Rides recorded on the device. A download adds the ride to Activities.</CardDescription>

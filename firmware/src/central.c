@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/uuid.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -446,6 +447,48 @@ bool central_paired(enum central_slot slot, bt_addr_le_t *addr, char *name)
     bt_addr_le_copy(addr, &s->saved);
     strcpy(name, s->saved_name);
     return true;
+}
+
+static int8_t read_rssi(struct bt_conn *conn)
+{
+    struct bt_hci_cp_read_rssi *cp;
+    struct net_buf *rsp;
+    uint16_t handle;
+
+    if (bt_hci_get_conn_handle(conn, &handle)) {
+        return CENTRAL_NO_RSSI;
+    }
+    struct net_buf *buf = bt_hci_cmd_alloc(K_FOREVER);
+
+    cp = net_buf_add(buf, sizeof(*cp));
+    cp->handle = sys_cpu_to_le16(handle);
+    if (bt_hci_cmd_send_sync(BT_HCI_OP_READ_RSSI, buf, &rsp)) {
+        return CENTRAL_NO_RSSI;
+    }
+    int8_t rssi = ((const struct bt_hci_rp_read_rssi *)rsp->data)->rssi;
+
+    net_buf_unref(rsp);
+    return rssi;
+}
+
+enum central_link_state central_link(enum central_slot slot, struct central_link *link)
+{
+    struct slot *s = &slots[slot];
+
+    if (busy_slot == slot) {
+        return CENTRAL_LINK_CONNECTING;
+    }
+    k_sched_lock();
+    struct bt_conn *conn = s->conn ? bt_conn_ref(s->conn) : NULL;
+    k_sched_unlock();
+
+    if (!conn) {
+        return CENTRAL_LINK_NONE;
+    }
+    strcpy(link->name, s->conn_name[0] ? s->conn_name : s->saved_name);
+    link->rssi = read_rssi(conn);
+    bt_conn_unref(conn);
+    return CENTRAL_LINK_READY;
 }
 
 static void select_tick(struct k_work *work);

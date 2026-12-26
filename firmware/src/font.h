@@ -24,6 +24,7 @@ struct font
 
 extern const struct font font_large;
 extern const struct font font_medium;
+extern const struct font font_list;
 extern const struct font font_small;
 
 const struct glyph *font_glyph(const struct font *font, char c);

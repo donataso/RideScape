@@ -4,6 +4,7 @@
 
 #include "ant_hr.h"
 #include "battery.h"
+#include "bluetooth_info.h"
 #include "central.h"
 #include "ble_hr.h"
 #include "display.h"
@@ -38,6 +39,7 @@ int main(void)
     zwift_init();
     proxy_init();
     central_init();
+    bluetooth_info_init();
 
     return 0;
 }

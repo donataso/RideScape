@@ -25,6 +25,7 @@ const SLOTS: Record<Link, { label: string; icon: LucideIcon }> = {
 };
 
 const ANT_NUMBER_MAX = 0xffff;
+const BATTERY_CAPACITY_MAX = 0xffff;
 
 function useConfig(config: RideScapeConfig) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -40,7 +41,7 @@ export function RideScapeSettings({ config, connected }: { config: RideScapeConf
   }
   const save = (change: Partial<DeviceSettings>) => void store.run(() => config.setSettings({ ...settings, ...change }));
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-4 lg:grid-cols-3">
       <Card>
         <CardHeader>
           <CardTitle>Connection</CardTitle>
@@ -55,7 +56,25 @@ export function RideScapeSettings({ config, connected }: { config: RideScapeConf
 
       <AntHeartRateCard settings={settings} onSave={save} />
 
-      <Card className="lg:col-span-2">
+      <Card>
+        <CardHeader>
+          <CardTitle>Battery</CardTitle>
+          <CardDescription>The device needs the capacity to estimate its current. 0 = unknown.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Row label="Capacity (mAh)" htmlFor="ridescape-battery">
+            <NumberInput
+              id="ridescape-battery"
+              min={0}
+              max={BATTERY_CAPACITY_MAX}
+              value={settings.batteryCapacity}
+              onCommit={(v) => Number.isInteger(v) && v >= 0 && v <= BATTERY_CAPACITY_MAX && v !== settings.batteryCapacity && save({ batteryCapacity: v })}
+            />
+          </Row>
+        </CardContent>
+      </Card>
+
+      <Card className="lg:col-span-3">
         <CardHeader>
           <CardTitle>Paired devices</CardTitle>
         </CardHeader>

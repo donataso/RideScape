@@ -11,6 +11,7 @@
 #include <zephyr/sys/byteorder.h>
 
 #include "ant_hr.h"
+#include "battery.h"
 #include "central.h"
 #include "display.h"
 #include "ftms.h"
@@ -23,8 +24,7 @@ LOG_MODULE_REGISTER(proxy, LOG_LEVEL_INF);
 #define PROXY_UUID(n) BT_UUID_128_ENCODE(0x85600000 + (n), 0x594e, 0x4c38, 0x812c, 0x69ca458fbf03)
 #define KEYPAD_LEN 7
 
-#define SETTINGS_LEN 5
-#define SETTINGS_WRITE_LEN 3
+#define SETTINGS_LEN 7
 #define SETTINGS_AUTOCONNECT BIT(0)
 
 #define ADDR_LEN (1 + BT_ADDR_SIZE)
@@ -155,6 +155,7 @@ static void encode_settings(uint8_t *out)
     out[0] = central_autoconnect() ? SETTINGS_AUTOCONNECT : 0;
     sys_put_le16(ant_hr_device_number(), &out[1]);
     sys_put_le16(ant_hr_number_in_use(), &out[3]);
+    sys_put_le16(battery_capacity(), &out[5]);
 }
 
 static ssize_t read_settings(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
@@ -166,7 +167,7 @@ static ssize_t read_settings(struct bt_conn *conn, const struct bt_gatt_attr *at
     return bt_gatt_attr_read(conn, attr, buf, len, offset, value, sizeof(value));
 }
 
-static uint8_t pending_settings[SETTINGS_WRITE_LEN];
+static uint8_t pending_settings[SETTINGS_LEN];
 
 static void apply_settings(struct k_work *work)
 {
@@ -176,6 +177,7 @@ static void apply_settings(struct k_work *work)
         central_set_autoconnect(autoconnect);
     }
     ant_hr_set_device_number(sys_get_le16(&pending_settings[1]));
+    battery_set_capacity(sys_get_le16(&pending_settings[5]));
     proxy_settings_changed();
 }
 
@@ -184,10 +186,10 @@ static K_WORK_DEFINE(apply_settings_work, apply_settings);
 static ssize_t write_settings(struct bt_conn *conn, const struct bt_gatt_attr *attr,
                               const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
 {
-    if (offset || len < SETTINGS_WRITE_LEN || len > SETTINGS_LEN) {
+    if (offset || len != SETTINGS_LEN) {
         return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
     }
-    memcpy(pending_settings, buf, SETTINGS_WRITE_LEN);
+    memcpy(pending_settings, buf, SETTINGS_LEN);
     central_submit(&apply_settings_work);
     return len;
 }
@@ -546,6 +548,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
     }
     web_conn = bt_conn_ref(conn);
     ride_set_web(true);
+    display_set_bluetooth(DISPLAY_BLUETOOTH_WEB, "Connected", "");
     central_submit(&stop_scan_work);
     k_work_submit(&advertise_work);
 }
@@ -556,6 +559,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
         bt_conn_unref(web_conn);
         web_conn = NULL;
         ride_set_web(false);
+        display_set_bluetooth(DISPLAY_BLUETOOTH_WEB, "--", "");
         central_submit(&stop_scan_work);
     }
 }

@@ -73,14 +73,14 @@ const text = (s: string) => [...new TextEncoder().encode(s)];
 const pairedRecord = (slot: number, name = '', addr = ADDR) => [slot, 1, ...addr, name.length, ...text(name)];
 
 describe('settings codec', () => {
-  it('reads flags and ANT+ numbers', () => {
-    expect(parseSettings(view(0x01, 0x39, 0x30, 0x34, 0x12))).toEqual({ autoConnect: true, antHr: 12345, antHrInUse: 0x1234 });
+  it('reads flags, ANT+ numbers and battery capacity', () => {
+    expect(parseSettings(view(0x01, 0x39, 0x30, 0x34, 0x12, 0xb8, 0x0b))).toEqual({ autoConnect: true, antHr: 12345, antHrInUse: 0x1234, batteryCapacity: 3000 });
     expect(parseSettings(view(0x00, 0, 0))).toBeUndefined();
   });
 
-  it('writes flags and the locked number', () => {
-    expect([...encodeSettings({ autoConnect: false, antHr: 12345 })]).toEqual([0x00, 0x39, 0x30]);
-    expect([...encodeSettings({ autoConnect: true, antHr: 0 })]).toEqual([0x01, 0, 0]);
+  it('writes flags, the locked number and battery capacity', () => {
+    expect([...encodeSettings({ autoConnect: false, antHr: 12345, batteryCapacity: 3000 })]).toEqual([0x00, 0x39, 0x30, 0, 0, 0xb8, 0x0b]);
+    expect([...encodeSettings({ autoConnect: true, antHr: 0, batteryCapacity: 0 })]).toEqual([0x01, 0, 0, 0, 0, 0, 0]);
   });
 });
 
@@ -262,18 +262,18 @@ describe('rideScape setup', () => {
 describe('RideScapeConfig', () => {
   it('reads settings and paired devices on connect and follows notifications', async () => {
     const fake = fakeRideScape();
-    fake.settings.value = view(0x01, 0, 0, 0x39, 0x30);
+    fake.settings.value = view(0x01, 0, 0, 0x39, 0x30, 150, 0);
     fake.paired.value = view(...pairedRecord(0, 'KICKR'));
     const device = new RideScapeDevice();
     await device.connection.connect();
-    expect(device.config.settings).toEqual({ autoConnect: true, antHr: 0, antHrInUse: 12345 });
+    expect(device.config.settings).toEqual({ autoConnect: true, antHr: 0, antHrInUse: 12345, batteryCapacity: 150 });
     expect(device.config.paired[0]).toEqual({ slot: 'trainer', device: { type: 1, address: ADDR_TEXT, name: 'KICKR' } });
     expect(device.config.paired[1]).toEqual({ slot: 'hrm' });
 
     fake.paired.notify(pairedRecord(0, '', [0, 0, 0, 0, 0, 0]));
-    fake.settings.notify([0x00, 0x39, 0x30, 0x39, 0x30]);
+    fake.settings.notify([0x00, 0x39, 0x30, 0x39, 0x30, 150, 0]);
     expect(device.config.paired[0]).toEqual({ slot: 'trainer' });
-    expect(device.config.settings).toEqual({ autoConnect: false, antHr: 12345, antHrInUse: 12345 });
+    expect(device.config.settings).toEqual({ autoConnect: false, antHr: 12345, antHrInUse: 12345, batteryCapacity: 150 });
   });
 
   it('sends commands and passes scan events', async () => {
@@ -290,7 +290,7 @@ describe('RideScapeConfig', () => {
     fake.pairing.notify([PAIRING_OP.scanEnded]);
     await device.config.select('hrm', { type: 0, address: ADDR_TEXT });
     await device.config.forget('left');
-    await device.config.setSettings({ autoConnect: true, antHr: 7 });
+    await device.config.setSettings({ autoConnect: true, antHr: 7, batteryCapacity: 150 });
 
     expect(results).toEqual([{ slot: 'hrm', rssi: -50, type: 0, address: ADDR_TEXT, name: '' }]);
     expect(ended).toBe(1);
@@ -299,11 +299,11 @@ describe('RideScapeConfig', () => {
       [PAIRING_OP.select, 1, 0, ...ADDR],
       [PAIRING_OP.forget, 2],
     ]);
-    expect(fake.settingsWrites).toEqual([[0x01, 7, 0]]);
+    expect(fake.settingsWrites).toEqual([[0x01, 7, 0, 0, 0, 150, 0]]);
   });
 
   it('clears state and rejects commands after disconnect', async () => {
-    fakeRideScape().settings.value = view(0x01, 0, 0, 0, 0);
+    fakeRideScape().settings.value = view(0x01, 0, 0, 0, 0, 0, 0);
     const device = new RideScapeDevice();
     await device.connection.connect();
     let ended = 0;

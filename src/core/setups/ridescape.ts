@@ -67,7 +67,11 @@ export interface DeviceSettings {
   antHr: number;
   /** Device number of the strap in use, 0 for none. */
   antHrInUse: number;
+  /** In mAh, 0 for unknown. */
+  batteryCapacity: number;
 }
+
+type WritableSettings = Omit<DeviceSettings, 'antHrInUse'>;
 
 export interface BleAddress {
   type: number;
@@ -108,14 +112,19 @@ const readText = (v: DataView, offset: number, length: number) =>
   utf8.decode(new Uint8Array(v.buffer, v.byteOffset + offset, Math.max(0, Math.min(length, v.byteLength - offset))));
 
 export function parseSettings(v: DataView): DeviceSettings | undefined {
-  if (v.byteLength < 5) {
+  if (v.byteLength < 7) {
     return undefined;
   }
-  return { autoConnect: !!(v.getUint8(0) & SETTINGS_AUTOCONNECT), antHr: v.getUint16(1, true), antHrInUse: v.getUint16(3, true) };
+  return {
+    autoConnect: !!(v.getUint8(0) & SETTINGS_AUTOCONNECT),
+    antHr: v.getUint16(1, true),
+    antHrInUse: v.getUint16(3, true),
+    batteryCapacity: v.getUint16(5, true),
+  };
 }
 
-export function encodeSettings({ autoConnect, antHr }: Pick<DeviceSettings, 'autoConnect' | 'antHr'>): Uint8Array {
-  return Uint8Array.of(autoConnect ? SETTINGS_AUTOCONNECT : 0, antHr & 0xff, (antHr >> 8) & 0xff);
+export function encodeSettings({ autoConnect, antHr, batteryCapacity }: WritableSettings): Uint8Array {
+  return Uint8Array.of(autoConnect ? SETTINGS_AUTOCONNECT : 0, antHr & 0xff, antHr >> 8, 0, 0, batteryCapacity & 0xff, batteryCapacity >> 8);
 }
 
 /** Records of slot, address and name. A zero address means none. */
@@ -218,7 +227,7 @@ export class RideScapeConfig {
     this.changed.emit();
   }
 
-  setSettings(settings: Pick<DeviceSettings, 'autoConnect' | 'antHr'>): Promise<void> {
+  setSettings(settings: WritableSettings): Promise<void> {
     return this.#write(this.#settingsChar, encodeSettings(settings));
   }
 

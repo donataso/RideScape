@@ -32,6 +32,27 @@ enum display_metric
     DISPLAY_METRIC_COUNT,
 };
 
+/* DISPLAY_NO_VALUE shows "--". */
+struct display_battery
+{
+    /* In %, or DISPLAY_BATTERY_USB. DISPLAY_NO_VALUE hides the icon. */
+    int level;
+    int millivolts;
+    int milliamps;
+    int minutes_left;
+};
+
+enum display_bluetooth
+{
+    DISPLAY_BLUETOOTH_NAME,
+    DISPLAY_BLUETOOTH_WEB,
+    DISPLAY_BLUETOOTH_TRAINER,
+    DISPLAY_BLUETOOTH_LEFT,
+    DISPLAY_BLUETOOTH_RIGHT,
+    DISPLAY_BLUETOOTH_HR,
+    DISPLAY_BLUETOOTH_COUNT,
+};
+
 enum display_timer
 {
     DISPLAY_TIMER_IDLE,
@@ -51,8 +72,9 @@ void display_add_chart(int power, int hr);
 void display_step_screen(int step);
 /* Grade in 0.01 %. Gear counts from 1. */
 void display_set_ride(int16_t grade, int gear, int gear_count);
-/* Charge in %, DISPLAY_BATTERY_USB, or DISPLAY_NO_VALUE to hide the icon. */
-void display_set_battery(int level);
+void display_set_battery(const struct display_battery *value);
+/* The detail is right-aligned. */
+void display_set_bluetooth(enum display_bluetooth row, const char *text, const char *detail);
 void display_set_timer(enum display_timer timer);
 /* Covers the metrics with the save, discard or cancel choice. */
 void display_set_choice(bool open, int option);
