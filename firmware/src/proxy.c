@@ -25,6 +25,7 @@ LOG_MODULE_REGISTER(proxy, LOG_LEVEL_INF);
 #define KEYPAD_LEN 7
 
 #define SETTINGS_LEN 7
+#define ADVERTISE_RETRY K_MSEC(500)
 #define SETTINGS_AUTOCONNECT BIT(0)
 
 #define ADDR_LEN (1 + BT_ADDR_SIZE)
@@ -511,14 +512,17 @@ void proxy_keypad(int side, uint32_t buttons, int8_t left_brake, int8_t right_br
     notify(KEYPAD_ATTR, message, sizeof(message));
 }
 
-static void advertise(void)
+static void advertise(struct k_work *work)
 {
     int err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
 
     if (err && err != -EALREADY) {
         LOG_ERR("advertise: %d", err);
+        k_work_schedule(k_work_delayable_from_work(work), ADVERTISE_RETRY);
     }
 }
+
+static K_WORK_DELAYABLE_DEFINE(advertise_work, advertise);
 
 static bool is_peripheral(struct bt_conn *conn)
 {
@@ -526,13 +530,6 @@ static bool is_peripheral(struct bt_conn *conn)
 
     return !bt_conn_get_info(conn, &info) && info.role == BT_CONN_ROLE_PERIPHERAL;
 }
-
-static void advertise_work_fn(struct k_work *work)
-{
-    advertise();
-}
-
-static K_WORK_DEFINE(advertise_work, advertise_work_fn);
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
@@ -550,7 +547,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
     ride_set_web(true);
     display_set_bluetooth(DISPLAY_BLUETOOTH_WEB, "Connected", "");
     central_submit(&stop_scan_work);
-    k_work_submit(&advertise_work);
+    k_work_schedule(&advertise_work, K_NO_WAIT);
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -566,7 +563,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 
 static void recycled(void)
 {
-    advertise();
+    k_work_schedule(&advertise_work, K_NO_WAIT);
 }
 
 BT_CONN_CB_DEFINE(proxy_conn_cb) = {
@@ -578,6 +575,6 @@ BT_CONN_CB_DEFINE(proxy_conn_cb) = {
 int proxy_init(void)
 {
     central_set_listener(&central_listener);
-    advertise();
+    k_work_schedule(&advertise_work, K_NO_WAIT);
     return 0;
 }
