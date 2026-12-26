@@ -28,6 +28,7 @@ USB-powered device that controls the trainer and shows live data without a phone
 
 ## Screen
 - Toolbar with icons K (trainer), Z (left controller), Z (right controller), heart (HR). Red: not connected. Green: connected.
+- Battery icon in the toolbar, measured on VDDH through the divider inside the nRF52840. Red: low. Full and green: USB power, when the battery cannot be measured.
 - Below the toolbar, one of the metric screens. Left/right on the left controller goes through them, also while the web app is connected:
   - power, HR, cadence, ride time
   - speed, distance, ascent, descent

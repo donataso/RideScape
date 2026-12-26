@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #define DISPLAY_NO_VALUE (-1)
+#define DISPLAY_BATTERY_USB 101
 
 enum display_link
 {
@@ -50,6 +51,8 @@ void display_add_chart(int power, int hr);
 void display_step_screen(int step);
 /* Grade in 0.01 %. Gear counts from 1. */
 void display_set_ride(int16_t grade, int gear, int gear_count);
+/* Charge in %, DISPLAY_BATTERY_USB, or DISPLAY_NO_VALUE to hide the icon. */
+void display_set_battery(int level);
 void display_set_timer(enum display_timer timer);
 /* Covers the metrics with the save, discard or cancel choice. */
 void display_set_choice(bool open, int option);

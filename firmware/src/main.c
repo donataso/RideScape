@@ -3,6 +3,7 @@
 #include <zephyr/settings/settings.h>
 
 #include "ant_hr.h"
+#include "battery.h"
 #include "central.h"
 #include "ble_hr.h"
 #include "display.h"
@@ -18,6 +19,7 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 int main(void)
 {
     display_init();
+    battery_init();
     ant_hr_init();
 
     int err = bt_enable(NULL);

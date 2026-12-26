@@ -24,6 +24,10 @@ LOG_MODULE_REGISTER(display, LOG_LEVEL_INF);
 #define CELL_H ((SCREEN_H - TOOLBAR_H) / 2)
 #define LABEL_H 12
 #define ICON_PITCH 14
+#define BATTERY_X 64
+#define BATTERY_W 15
+#define BATTERY_H 7
+#define BATTERY_LOW_PERCENT 20
 #define BLINK_PERIOD K_MSEC(300)
 #define TEXT_MAX 16
 #define ALPHA_MAX 15
@@ -109,6 +113,7 @@ static bool blink_hidden;
 static int16_t ride_grade;
 static int ride_gear;
 static int ride_gear_count;
+static int battery_level = DISPLAY_NO_VALUE;
 static enum display_timer timer_state;
 static struct live_chart chart;
 static int current_screen;
@@ -388,6 +393,34 @@ static const struct screen screens[] = {
     {.draw = draw_chart},
 };
 
+static void draw_battery(void)
+{
+    int top = (TOOLBAR_H - BATTERY_H) / 2;
+    int bottom = top + BATTERY_H - 1;
+    int right = BATTERY_X + BATTERY_W - 1;
+    int inner_w = BATTERY_W - 2;
+    int filled = DIV_ROUND_UP(MIN(battery_level, 100) * inner_w, 100);
+    uint16_t color = COLOR_TOOLBAR_TEXT;
+
+    if (battery_level == DISPLAY_BATTERY_USB) {
+        color = COLOR_ON;
+    } else if (battery_level <= BATTERY_LOW_PERCENT) {
+        color = COLOR_OFF;
+    }
+    draw_column(BATTERY_X, top, bottom, color, ALPHA_MAX);
+    draw_column(right, top, bottom, color, ALPHA_MAX);
+    draw_column(right + 1, top + 2, bottom - 2, color, ALPHA_MAX);
+    for (int i = 0; i < inner_w; i++) {
+        int x = BATTERY_X + 1 + i;
+
+        draw_pixel(x, top, color, ALPHA_MAX);
+        draw_pixel(x, bottom, color, ALPHA_MAX);
+        if (i < filled) {
+            draw_column(x, top + 1, bottom - 1, color, ALPHA_MAX);
+        }
+    }
+}
+
 static void draw_toolbar(void)
 {
     canvas_begin(0, 0, SCREEN_W, TOOLBAR_H, COLOR_TOOLBAR);
@@ -399,6 +432,9 @@ static void draw_toolbar(void)
         }
         draw_text(4 + i * ICON_PITCH, (TOOLBAR_H - font_small.height) / 2, icon, &font_small,
                   link_connected[i] ? COLOR_ON : COLOR_OFF);
+    }
+    if (battery_level != DISPLAY_NO_VALUE) {
+        draw_battery();
     }
     if (ride_gear_count) {
         char text[RIDE_TEXT_MAX];
@@ -518,6 +554,14 @@ void display_set_ride(int16_t grade, int gear, int gear_count)
         ride_grade = grade;
         ride_gear = gear;
         ride_gear_count = gear_count;
+        mark_dirty(DIRTY_TOOLBAR);
+    }
+}
+
+void display_set_battery(int level)
+{
+    if (battery_level != level) {
+        battery_level = level;
         mark_dirty(DIRTY_TOOLBAR);
     }
 }
